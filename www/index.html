@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <title>DigPopeyeDug</title>
+  <style>
+    html, body { margin: 0; height: 100%; background: #2b1d12; overflow: hidden; touch-action: none; user-select: none; }
+    #oyun { width: 100vw; height: 100vh; position: relative; z-index: 1; } /* boş bant dolgusunun (#kumBant, game.js) üstünde */
+    /* Açılış görseli: oyun yüklenene kadar görünür, sonra solarak kalkar (game.js > create) */
+    #acilis { position: fixed; inset: 0; z-index: 10; background: #8d3f18 url(assets/acilis.jpg) center / cover no-repeat; transition: opacity .5s; }
+  </style>
+</head>
+<body>
+  <div id="oyun"></div>
+  <div id="acilis"></div>
+  <script src="lib/capacitor.js"></script>
+  <script src="lib/admob.js"></script>
+  <script src="lib/phaser.min.js"></script>
+  <script src="js/config.js"></script>
+  <script src="js/ads.js"></script>
+  <script src="js/levels.js"></script>
+  <script src="js/game.js"></script>
+</body>
+</html>
