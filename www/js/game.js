@@ -1,64 +1,65 @@
-// DigPopeyeDug - kum fizikli kazı oyunu
+// DigPopeyeDug v2.0 — Kum Fizikli Kazı & Aksiyon Bulmaca Oyunu
 //
-// GENEL YAPI (neden böyle?):
-// - Oyun alanı 120x144 hücrelik bir ızgara (this.g). Her hücre 6x6 piksel bir kum tanesi.
-//   Kum fiziği hücre bazında çalışır; çünkü piksel bazında fizik telefonda çok yavaş olurdu,
-//   hücre bazında ise 17 bin hücreyi her karede taramak rahatça yetişiyor.
-// - Zemin tek bir canvas dokusuna elle piksel yazılarak çizilir (kumCiz). Her hücre için ayrı
-//   sprite kullanmadık; binlerce sprite telefonda kasar. Sadece değişen ("kirli") hücreler
-//   yeniden çizilir, böylece duran sahnede çizim maliyeti neredeyse sıfır.
-// - Karakterler (Reis, düşmanlar, kaya, heykel) normal Phaser sprite'larıdır; ızgarayla
-//   çarpışmayı govde() ile hücre kutusuna çevirerek yaparlar.
+// MİMARİ:
+// - 120x144 hücrelik kum fiziği ızgarası (her hücre 6x6 px). Tüm 64 bölümün fizik
+//   geometrisi ve kayıt anahtarları (dpd_*) önceki sürümle %100 uyumludur.
+// - Yeni v2.0 katmanları: katmanlı jeolojik zemin dokusu, canlı kıyı atmosferi (vfx.js),
+//   gömülü hazineler + Ispanak Turbo gücü, kombo zinciri, 3 yıldızlı bölüm ustalığı,
+//   coyote-time + zıplama tamponu, esnek (squash & stretch) animasyonlar ve yenilenmiş arayüz.
+
 const W = 720, H = 1280;
-const C = 6;                 // bir kum tanesi = 6 piksel
-const HARITA_KARE = 6;       // haritadaki bir karakter = 6x6 kum tanesi (36px)
-const SUTUN = 20, SATIR = 24; // harita boyutu
+const C = 6;
+const HARITA_KARE = 6;
+const SUTUN = 20, SATIR = 24;
 const KARE_PX = HARITA_KARE * C; // 36
-const GX = SUTUN * HARITA_KARE; // 120
-const GY = SATIR * HARITA_KARE; // 144
-const OY = 130;              // oyun alanının ekrandaki üst kenarı
-const ALAN_H = GY * C;       // 864
-const ALT = OY + ALAN_H;     // 994
-// Kontrol butonlarının ortası. En büyük buton (pompa, ~189 px) sağ alttaki sürüm yazısının hemen
-// üstünde biter, yazıya değmez. (Eskiden 1096'daydı; alttaki 150 px banner reklam için boş bırakılmıştı.)
+const GX = SUTUN * HARITA_KARE;  // 120
+const GY = SATIR * HARITA_KARE;  // 144
+const OY = 130;
+const ALAN_H = GY * C;           // 864
+const ALT = OY + ALAN_H;         // 994
 const KONTROL_Y = 1143;
 
-const BOS = 0, KUM = 1, KAYA = 2, KAPAK = 3, TOPRAK = 4, TAS = 5; // TAS = itilebilen kaya bloğu (hareket eder)
+const BOS = 0, KUM = 1, KAYA = 2, KAPAK = 3, TOPRAK = 4, TAS = 5;
 
 const REIS_OLCEK = 0.585, DUSMAN_OLCEK = 0.63;
-const REIS_BOY = 126, REIS_EGIK_BOY = 85; // hitbox yükseklikleri (ayaktan yukarı px)
-// Reis yerdeyken görseli zemine bu kadar gömülü çizilir (sadece görüntü, çarpışma değişmez).
-// Kumun üst kenarı parlak bir çizgi olarak çizildiği için ayak tam çizginin üstünde dururken
-// havada asılı gibi görünüyordu; birkaç piksel gömünce yere basıyormuş gibi durur.
+const REIS_BOY = 126, REIS_EGIK_BOY = 85;
 const REIS_YERE_BATMA = 4;
-const EGIK_HIZ = 0.8, EGIK_OLCEK = 0.85;                       // eğik yürüme hızı çarpanı
-const RUZGAR_HIZ = 110, RUZGAR_MENZIL = 84, PERVANE_OLCEK = 0.65; // rüzgar: itme hızı (px/sn), en uzun menzil (kum tanesi), pervane görsel ölçeği
-const HEYKEL_BOY = 148 * PERVANE_OLCEK;          // taş heykel yüksekliği (px)
-const HEYKEL_EN = HEYKEL_BOY * 0.709;             // taş heykel genişliği (görsel en/boy oranı korunur)
-const HEYKEL_AGIZ_X = 0.39, HEYKEL_AGIZ_Y = 0.23; // açık ağzın merkeze göre konumu (genişlik / yükseklik oranı)
+const EGIK_HIZ = 0.8, EGIK_OLCEK = 0.85;
+const RUZGAR_HIZ = 110, RUZGAR_MENZIL = 84, PERVANE_OLCEK = 0.65;
+const HEYKEL_BOY = 148 * PERVANE_OLCEK;
+const HEYKEL_EN = HEYKEL_BOY * 0.709;
+const HEYKEL_AGIZ_X = 0.39, HEYKEL_AGIZ_Y = 0.11;
 const PERVANE_YON = { ">": "r", "<": "l", "^": "u", "v": "d" };
-const ZIPLA_V = 590;                        // zıplama hızı (px/sn): yaklaşık 125 px yüksekliğe çıkar
-const KAYA_ITME = 0.6, KAYA_BOY = 12;       // kaya itilirken Reis hız çarpanı; kaya boyu (kum tanesi) = 2x2 harita karesi
-const SALINIM_SURE = 3.8, SALINIM_ACI = 1.0;   // sallanan top: tam salınım süresi (sn) ve en büyük açı (radyan, ~57 derece)
+const ZIPLA_V = 590;
+const KAYA_ITME = 0.6, KAYA_BOY = 12;
+const SALINIM_SURE = 3.8, SALINIM_ACI = 1.0;
 const TESTERE_R = 28, TOP_R = 26, FIRLAMA_HIZ = 340, RAY_HIZ = 80;
-const KUS_HAVA = 110;                       // kuşun hitbox alt kenarının zeminden yüksekliği (ayakta çarpar, eğikken geçer)
+const KUS_HAVA = 110;
 const YERCEKIMI = 1400, MAX_DUSME = 700;
 const REIS_HIZ = 200, KAZMA_HIZ = 110;
-// Pompa görselinde hortumun çıktığı nokta (görsel pikseli): [merkezden yatay, tabandan yukarı]
-const POMPA_HORTUM_CIKIS = { reis_pump0: [37, 9], reis_pump1: [39, 15] };
-// Boşta bekleme animasyonu zamanlaması (ms)
-const IDLE_BEKLEME_MIN = 1400, IDLE_BEKLEME_MAX = 2800;           // poz 0<->1 arası bekleme
-const IDLE_SABIR_ESIGI = 9000;                                     // bu kadar hareketsiz kalınca sabırsızlanır
-const AYAK_KALDIR_SURE = 100, AYAK_VURUS_ARALIK = 1000;           // sabırsız ayak vurma: ayak çok kısa kalkar, vurur, 1 sn bekler
-const IDLE_KIRPMA_ARALIK_MIN = 3500, IDLE_KIRPMA_ARALIK_MAX = 7000; // normal beklemede ara sıra çift göz kırpma
-const IDLE_KIRPMA_KARE_SURE = 110;                                  // kırpma: kapa-aç-kapa-aç, her kare kısa
+
+// Yeni v2 pompa görselindeki pirinç hortum çıkış noktası (görsel pikseli: [merkezden sağa, tabandan yukarı])
+const POMPA_HORTUM_CIKIS = { reis_pump0: [76, 9], reis_pump1: [76, 9] };
+
+// Boşta bekleme zamanlaması (ms)
+const IDLE_BEKLEME_MIN = 1400, IDLE_BEKLEME_MAX = 2800;
+const IDLE_SABIR_ESIGI = 9000;
+const AYAK_KALDIR_SURE = 100, AYAK_VURUS_ARALIK = 1000;
+const IDLE_KIRPMA_ARALIK_MIN = 3500, IDLE_KIRPMA_ARALIK_MAX = 7000;
+const IDLE_KIRPMA_KARE_SURE = 110;
+
+// Platform oyun hissi (Coyote-time & Jump Buffer & Ispanak Turbo)
+const COYOTE_SURE = 0.09;
+const ZIPLA_TAMPON = 0.11;
+const ISPANAK_SURE = 6.0;
+const KOMBO_PENCERE = 3500;
 
 const SPRITELAR = [
   ...[0, 1, 2, 3, 4, 5].map((i) => "reis_walk" + i),
   "reis_pump0", "reis_pump1", "reis_dus", "kaya", "ball", "saw", "spike_up", "spike_dn",
-  "pervane_kapali", "pervane_acik", // taş heykel üfleyici (ağzı kapalı / açık)
+  "pervane_kapali", "pervane_acik",
   ...[0, 1, 2, 3, 4].map((i) => "reis_egil" + i), "btn_egil", "btn_kalk",
-  "reis_zipla", "reis_zipla_in", // zıplarken yükselme ve iniş pozları
+  "reis_zipla", "reis_zipla_in",
   ...[0, 1, 2, 3].map((i) => "bird_walk" + i),
   ...[0, 1, 2, 3].map((i) => "bird_pump" + i), "bird_pop0",
   ...[0, 1, 2, 3, 4, 5].map((i) => "reis_idle" + i),
@@ -68,14 +69,15 @@ const SPRITELAR = [
   ...[0, 1, 2, 3].map((i) => "crab_pump" + i), "crab_pop0",
   ...[0, 1, 2].map((i) => "octo_walk" + i),
   ...[0, 1, 2, 3].map((i) => "octo_pump" + i), "octo_pop0",
-  "btn_ses", "btn_muzik_kapali", "btn_sessiz", // ses düğmesi: hepsi açık / müzik kapalı / hepsi kapalı
-  "ui_can_dolu", "ui_can_bos", "btn_dil_tr", "btn_dil_en", // can kalpleri ve dil bayrakları
+  "item_ruby", "item_emerald", "item_coin", "item_spinach",
+  "ui_star_full", "ui_star_empty",
+  "btn_ses", "btn_muzik_kapali", "btn_sessiz",
+  "ui_can_dolu", "ui_can_bos", "btn_dil_tr", "btn_dil_en",
   "btn_sol", "btn_sag", "btn_pompa", "btn_yeniden",
   "bar_yesil", "bar_mor", "bar_turuncu", "panel",
   "doku_kum", "doku_tahta", "kapak_tahta", "btn_zipla"
 ];
 
-// Pasif özellikler (config.js > ozellik): kapalıysa görselleri hiç yüklenmez.
 const OZ = window.OYUN_CONFIG.ozellik || {};
 const SPRITELAR_PASIF = [
   ...(OZ.bolumSecimi ? ["btn_bolumler", "btn_bolum_daire", "panel_bolumler", "btn_sayfa_sol", "btn_sayfa_sag"] : []),
@@ -90,43 +92,56 @@ const SESLER = [
   "ses_ayak_vur", "ses_ruzgar", "ses_muzik"
 ];
 
-// Arka plan müziği. Sahne dışında (dosya seviyesinde) tutulur; çünkü her bölüm yeniden başlarken
-// sahne baştan kurulur ama müziğin baştan başlamasını değil, kesintisiz devam etmesini istiyoruz.
 const MUZIK_SES = 0.35;
 let MUZIK = null;
-// Ses düğmesi 3 durumlu: 0 = hepsi açık, 1 = sadece müzik kapalı, 2 = tüm sesler kapalı.
-// Eski sürümdeki "dpd_muzik" tercihi de okunur (müzik kapalıydıysa durum 1 olur).
 const SES_IKON = ["btn_ses", "btn_muzik_kapali", "btn_sessiz"];
 const sesDurumu = () => { const v = kayitOku("dpd_ses", null); return v !== null ? v : (kayitOku("dpd_muzik", true) ? 0 : 1); };
 const muzikAcikMi = () => sesDurumu() === 0;
 
-// Animasyon kare listeleri. Sabit tuttuk; her bölüm yeniden başlarken diziler yeniden üretilmesin.
 const KARELER = {
-  reis_walk: [0, 1, 2, 3, 4, 5].map((i) => "reis_walk" + i),
+  reis_walk: [0, 1, 2, 3].map((i) => "reis_walk" + i),
   reis_fall: [0, 1, 2, 3].map((i) => "reis_fall" + i),
   reis_pump: ["reis_pump0", "reis_pump1"],
   reis_kaz: [0, 1, 2, 3, 4, 5].map((i) => "reis_kaz" + i),
-  crab_walk: [0, 1, 2, 3, 4].map((i) => "crab_walk" + i),
+  crab_walk: [0, 1, 2, 3].map((i) => "crab_walk" + i),
   octo_walk: [0, 1, 2].map((i) => "octo_walk" + i),
   bird_walk: [0, 1, 2, 3].map((i) => "bird_walk" + i),
   reis_egil: [0, 1, 2, 3, 4].map((i) => "reis_egil" + i)
 };
 
 const DUSMAN_TIP = {
-  c: { ad: "crab", hiz: 65, w: 81, h: 63 },
-  o: { ad: "octo", hiz: 48, w: 99, h: 66 },
-  b: { ad: "bird", hiz: 115, w: 60, h: 46, ucar: true }
+  c: { ad: "crab", hiz: 65, w: 81, h: 63, renk: 0xff5a45 },
+  o: { ad: "octo", hiz: 48, w: 99, h: 66, renk: 0xa652e8 },
+  b: { ad: "bird", hiz: 115, w: 60, h: 46, ucar: true, renk: 0x35b8ff }
 };
 
-const YAZI = { fontFamily: "Arial Black, Arial", fontStyle: "bold", color: "#ffffff", stroke: "#3b2412", strokeThickness: 8 };
+const YAZI = {
+  fontFamily: "Fredoka, 'Arial Black', 'Trebuchet MS', Arial, sans-serif",
+  fontStyle: "bold",
+  color: "#ffffff",
+  stroke: "#2a1810",
+  strokeThickness: 8
+};
 
-// Dil: varsayılan İngilizce, bayrak düğmesiyle Türkçe'ye geçilir. Seçim kaydedilir.
 const METIN = {
-  en: { level: "Level", score: "Score", hint: "Tap the hatches to open them!", levels: "LEVELS", done: "Level Complete!", over: "Game Over",
-        next: "Next Level", harder: "Restart, Harder!", ad: "Watch Ad, Continue", startOver: "Start Over", adFail: "Ad not available, try again" },
-  tr: { level: "Bölüm", score: "Skor", hint: "Kapaklara dokun, açılsın!", levels: "BÖLÜMLER", done: "Bölüm Tamam!", over: "Oyun Bitti",
-        next: "Sonraki Bölüm", harder: "Daha Zor Baştan Başla", ad: "Reklam izle, devam et", startOver: "Baştan Başla", adFail: "Reklam yüklenemedi, tekrar dene" }
+  en: {
+    level: "LEVEL", score: "SCORE", best: "BEST", hint: "Tap the hatches to open them!",
+    levels: "LEVELS", done: "LEVEL COMPLETE!", over: "GAME OVER",
+    next: "NEXT LEVEL", harder: "PLAY HARDER!", ad: "WATCH AD, CONTINUE",
+    startOver: "START OVER", adFail: "Ad not available, try again",
+    combo: "COMBO!", spinach: "SPINACH TURBO!", treasure: "TREASURE!",
+    stars: "STARS"
+  },
+  tr: {
+    level: "BÖLÜM", score: "SKOR", best: "REKOR", hint: "Kapaklara dokun, açılsın!",
+    levels: "BÖLÜMLER", done: "BÖLÜM TAMAM!", over: "OYUN BİTTİ",
+    next: "SONRAKİ BÖLÜM", harder: "DAHA ZOR BAŞLA!", ad: "REKLAM İZLE, DEVAM ET",
+    startOver: "BAŞTAN BAŞLA", adFail: "Reklam yüklenemedi, tekrar dene",
+    combo: "KOMBO!", spinach: "ISPANAK GÜCÜ!", treasure: "HAZİNE!",
+    stars: "YILDIZ"
+  }
 };
+
 let DIL = kayitOku("dpd_dil", "en");
 if (!METIN[DIL]) DIL = "en";
 const metin = (k) => METIN[DIL][k];
@@ -134,22 +149,41 @@ const metin = (k) => METIN[DIL][k];
 function kayitOku(k, v) { try { const x = localStorage.getItem(k); return x === null ? v : JSON.parse(x); } catch (e) { return v; } }
 function kayitYaz(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
 
-// Oyuncunun ulaştığı en yüksek bölüm (1'den başlar). Eskiden aynı hesap 3 yerde tekrar ediyordu;
-// tek fonksiyona aldık. Eski sürümlerin kayıt anahtarları (dpd_acilan_bolum, dpd_bolum) da okunur,
-// böylece güncelleme gelince kimsenin ilerlemesi kaybolmaz. Kayıt sadece yükselir, asla düşmez.
 function enYuksekBolum(enAz = 1) {
   const deger = Math.max(enAz, kayitOku("dpd_en_yuksek_bolum", 1), kayitOku("dpd_acilan_bolum", 1), kayitOku("dpd_bolum", 0) + 1);
   kayitYaz("dpd_en_yuksek_bolum", deger);
   return deger;
 }
 
-// Zemin dokuları (her malzemenin ekran boyutunda piksel kaynağı). Bir kere hesaplanır ve saklanır;
-// çünkü 720x864 pikselin her bölümde yeniden işlenmesi yeniden başlatmada takılmaya yol açıyordu.
+function yildizOku() { return kayitOku("dpd_yildizlar", {}) || {}; }
+function yildizYaz(bolumIdx, yildiz) {
+  const map = yildizOku();
+  if ((map[bolumIdx] || 0) < yildiz) {
+    map[bolumIdx] = yildiz;
+    kayitYaz("dpd_yildizlar", map);
+  }
+}
+function toplamYildiz() {
+  const map = yildizOku();
+  let t = 0;
+  for (const k in map) t += (map[k] || 0);
+  return t;
+}
+
+// Deterministik rastgele sayı (bölüm hazineleri hep aynı dengeli yerlerde doğsun)
+function seededRng(seed) {
+  let s = (seed * 2654435761) >>> 0;
+  return () => {
+    s = (s + 0x6d2b79f5) | 0;
+    let t = Math.imul(s ^ (s >>> 15), 1 | s);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
 let DOKU_ONBELLEK = null;
 
-// RGBA (little-endian) -> Uint32
 const renk32 = (r, g, b, a = 255) => ((a << 24) | (b << 16) | (g << 8) | r) >>> 0;
-// Rengi f ile çarp (ışık/gölge)
 function carp(c, f) {
   let r = (c & 255) * f, g = ((c >>> 8) & 255) * f, b = ((c >>> 16) & 255) * f;
   if (r > 255) r = 255; if (g > 255) g = 255; if (b > 255) b = 255;
@@ -164,19 +198,16 @@ class Oyun extends Phaser.Scene {
     if (this.bolum >= BOLUMLER.length) this.bolum = 0;
     this.skor = data && data.skor ? data.skor : 0;
     this.baslangicSkor = this.skor;
-    // Tur: bütün bölümler bitince baştan başlanır, her turda hızlar %25 artar (100, 125, 150, 175...)
     this.tur = data && data.tur !== undefined ? data.tur : kayitOku("dpd_tur", 0);
     this.hizCarpan = 1 + 0.25 * this.tur;
+    this.bolumdeOldu = !!(data && data.oldu);
 
-    // Canlar kalıcı tutulur (uygulama kapanıp açılsa da). Canlar bitmişken uygulama kapatıldıysa
-    // oyuncu pes etmiş sayılır: baştan başlar.
     this.can = kayitOku("dpd_can", CAN_MAX);
     if (this.can <= 0) {
-      this.can = CAN_MAX; kayitYaz("dpd_can", this.can);
+      this.can = CAN_MAX;
+      kayitYaz("dpd_can", this.can);
       if (!(data && data.bolum !== undefined)) { this.bolum = 0; kayitYaz("dpd_bolum", 0); }
     }
-
-    // Ulaşılan en yüksek bölüm kalıcı korunur (eski bir bölüm seçilse bile kaybolmaz)
     enYuksekBolum(this.bolum + 1);
   }
 
@@ -185,12 +216,10 @@ class Oyun extends Phaser.Scene {
     SESLER.forEach((k) => this.load.audio(k, "assets/ses/" + k + ".mp3"));
   }
 
-  // Ses çal (dosya yoksa ya da tarayıcı engellerse sessizce geç)
   ses(key, ayar) {
     try { if (sesDurumu() < 2 && this.cache.audio.exists(key)) this.sound.play(key, ayar); } catch (e) {}
   }
 
-  // Düşme sesi: sadece havadayken çalar, yere değince kısa sürede kısılıp durur
   dusmeSesiDurdur() {
     const s = this.dusmeSes;
     if (!s) return;
@@ -200,9 +229,6 @@ class Oyun extends Phaser.Scene {
     } catch (e) {}
   }
 
-  // Bu sahnenin kendi ürettiği dokular (zemin, alt kaya, kapak tahtaları). Eskiden her yeniden
-  // başlatmada "zemin"+Date.now() gibi yeni anahtarla üretilip hiç silinmiyordu; her bölümde
-  // birkaç MB bellek birikiyordu. Artık takip edilip bir sonraki create()'te siliniyor.
   geciciDoku(key) { (this.geciciDokular || (this.geciciDokular = [])).push(key); return key; }
   geciciDokulariSil() {
     for (const k of this.geciciDokular || []) if (this.textures.exists(k)) this.textures.remove(k);
@@ -210,23 +236,37 @@ class Oyun extends Phaser.Scene {
   }
 
   create() {
-    this.geciciDokulariSil(); // önceki bölümün sprite'ları zaten yok edildi, dokuları da boşaltılır
+    this.geciciDokulariSil();
     if (this.dusmeSes) { try { this.dusmeSes.stop(); this.dusmeSes.destroy(); } catch (e) {} }
     if (this.ruzgarSes) { try { this.ruzgarSes.stop(); this.ruzgarSes.destroy(); } catch (e) {} }
     this.ruzgarSes = null;
-    this.dusmeSes = null; this.kumSayac = 0; this.sonKumSes = 0; this.sonKazmaSes = 0;
+    this.dusmeSes = null;
+    this.kumSayac = 0;
+    this.sonKumSes = 0;
+    this.sonKazmaSes = 0;
     this.durum = "oyun";
     this.kare = 0;
     this.tuslar = { sol: false, sag: false };
+    this.hitStop = 0;
+    this.bolumPaneliAcik = false;
+
+    // Yeni v2 oyun durumu
+    this.combo = 0;
+    this.maxCombo = 0;
+    this.sonOlumZaman = 0;
+    this.toplananHazine = 0;
+    this.ispanakKalan = 0;
+    this.bolumBaslangic = performance.now();
+    this.sonZaman = 0;
 
     this.kareler = KARELER;
-    this.arkaPlan();
+    this.backdrop = Vfx.createBackdrop(this, W, OY, ALT);
+    this.vfx = Vfx.createEmitters(this);
+
     this.haritaYukle(BOLUMLER[this.bolum]);
     this.dokulariHazirla();
     this.altKaya();
 
-    // Zemin, ekran çözünürlüğünde (1:1) çizilir; büyütme yok, bulanıklık yok.
-    // Piksel dizisi (Uint32Array) doğrudan ImageData'nın belleğini kullanır: renk yazmak tek atama.
     this.kumTex = this.textures.createCanvas(this.geciciDoku("zemin" + Date.now()), W, ALAN_H);
     this.add.image(0, OY, this.kumTex.key).setOrigin(0).setDepth(1);
     this.imgData = this.kumTex.context.createImageData(W, ALAN_H);
@@ -235,22 +275,35 @@ class Oyun extends Phaser.Scene {
     this.kapakCizim = this.add.graphics().setDepth(2);
     this.kapakDegisti = true;
     this.kapakKur();
-    this.hortum = this.add.graphics().setDepth(4);
+    this.hortum = this.add.graphics().setDepth(4.5);
+
+    // Ispanak güç aurası (Reis arkasında)
+    this.ispanakAura = this.add.circle(this.reis.x, this.reis.y - 54, 58, 0xffe45e, 0).setDepth(4.2);
 
     this.reis.spr = this.add.image(this.reis.x, this.reis.y, "reis_walk0").setOrigin(0.5, 1).setScale(REIS_OLCEK).setDepth(5);
+    this.reis.squashX = 1;
+    this.reis.squashY = 1;
+    this.reis.coyote = 0;
+    this.reis.ziplaTampon = 0;
+
     this.dusmanlar.forEach((d) => {
-      d.spr = this.add.image(d.x, d.tip.ucar ? d.y - d.h / 2 : d.y, d.tip.ad + "_walk0").setOrigin(0.5, d.tip.ucar ? 0.5 : 1).setScale(DUSMAN_OLCEK).setDepth(3);
+      d.spr = this.add.image(d.x, d.tip.ucar ? d.y - d.h / 2 : d.y, d.tip.ad + "_walk0")
+        .setOrigin(0.5, d.tip.ucar ? 0.5 : 1)
+        .setScale(DUSMAN_OLCEK)
+        .setDepth(3);
     });
 
     this.kayalar.forEach((k) => {
-      k.sx = k.gx * C; k.sy = OY + k.gy * C;
+      k.sx = k.gx * C;
+      k.sy = OY + k.gy * C;
       k.spr = this.add.image(k.sx, k.sy, "kaya").setOrigin(0, 0).setDisplaySize(k.w * C, k.h * C).setDepth(3.5);
     });
+
     this.tehlikeKur();
     this.pervaneKur();
+    this.hazineKur();
     this.ruzgarCizim = this.add.graphics().setDepth(6);
     this.ruzgarSay = 0;
-    this.parcacikKur();
 
     this.arayuz();
     this.kontroller();
@@ -258,60 +311,17 @@ class Oyun extends Phaser.Scene {
     this.tumunuKirlet();
     this.kumCiz();
 
-    // Açılış görselini en az 1,8 sn göster, sonra kaldır (sadece ilk açılışta; sonra eleman yok)
+    // Açılış görseli yumuşakça kalkar
     const acilis = document.getElementById("acilis");
-    if (acilis) setTimeout(() => { acilis.style.opacity = "0"; setTimeout(() => acilis.remove(), 600); }, Math.max(0, 1800 - performance.now()));
-  }
-
-  parcacikKur() {
-    if (!this.textures.exists("p_kum")) {
-      const cv = document.createElement("canvas");
-      cv.width = 6; cv.height = 6;
-      const ctx = cv.getContext("2d");
-      ctx.fillStyle = "#c79860";
-      ctx.beginPath();
-      ctx.arc(3, 3, 2.5, 0, Math.PI * 2);
-      ctx.fill();
-      this.textures.addCanvas("p_kum", cv);
+    if (acilis) {
+      setTimeout(() => {
+        acilis.classList.add("kapan");
+        setTimeout(() => acilis.remove(), 600);
+      }, Math.max(0, 1400 - performance.now()));
     }
-    if (!this.textures.exists("p_pop")) {
-      const cv = document.createElement("canvas");
-      cv.width = 8; cv.height = 8;
-      const ctx = cv.getContext("2d");
-      ctx.fillStyle = "#ffffff";
-      ctx.beginPath();
-      ctx.arc(4, 4, 3.5, 0, Math.PI * 2);
-      ctx.fill();
-      this.textures.addCanvas("p_pop", cv);
-    }
-    try {
-      this.kumParcacik = this.add.particles(0, 0, "p_kum", {
-        speed: { min: 40, max: 130 },
-        scale: { start: 1, end: 0.2 },
-        alpha: { start: 0.9, end: 0 },
-        lifespan: { min: 200, max: 400 },
-        gravityY: 500,
-        emitting: false
-      }).setDepth(14);
-      this.popParcacik = this.add.particles(0, 0, "p_pop", {
-        speed: { min: 90, max: 260 },
-        scale: { start: 1.3, end: 0.2 },
-        alpha: { start: 1, end: 0 },
-        lifespan: { min: 350, max: 600 },
-        gravityY: 450,
-        emitting: false
-      }).setDepth(14);
-    } catch (e) {}
   }
 
-  arkaPlan() {
-    const g = this.add.graphics().setDepth(0);
-    g.fillGradientStyle(0x5bb8f0, 0x5bb8f0, 0xbfe9ff, 0xbfe9ff, 1);
-    g.fillRect(0, 0, W, ALT);
-  }
-
-  // ---------- Dokular ----------
-  // Her malzeme için ekran boyutunda bir piksel kaynağı hazırlanır
+  // ---------- Katmanlı Jeolojik Zemin Dokuları ----------
   dokulariHazirla() {
     if (DOKU_ONBELLEK) { this.src = DOKU_ONBELLEK; return; }
     const doku = (key) => {
@@ -319,51 +329,137 @@ class Oyun extends Phaser.Scene {
       const cv = document.createElement("canvas");
       cv.width = W; cv.height = ALAN_H;
       const cx = cv.getContext("2d");
-      for (let y = 0; y < ALAN_H; y += img.height) for (let x = 0; x < W; x += img.width) cx.drawImage(img, x, y);
+      for (let y = 0; y < ALAN_H; y += img.height) {
+        for (let x = 0; x < W; x += img.width) cx.drawImage(img, x, y);
+      }
       return cx.getImageData(0, 0, W, ALAN_H).data;
     };
     const kum = doku("doku_kum"), tahta = doku("doku_tahta");
     const n = W * ALAN_H;
-    const yap = (kaynak, f) => {
-      const out = new Uint32Array(n);
-      for (let i = 0, p = 0; i < n; i++, p += 4) out[i] = f(kaynak[p], kaynak[p + 1], kaynak[p + 2]);
-      return out;
-    };
     const sinir = (v) => (v > 255 ? 255 : v < 0 ? 0 : v) | 0;
-    const orijinal = yap(kum, (r, g, b) => renk32(r, g, b));
+
+    const kumOut = new Uint32Array(n);
+    const toprakOut = new Uint32Array(n);
+    const kayaOut = new Uint32Array(n);
+    const kapakOut = new Uint32Array(n);
+    const magaraOut = new Uint32Array(n);
+
+    for (let y = 0; y < ALAN_H; y++) {
+      // Derinliğe göre hafif jeolojik toprak katmanı (strata) dalgalanması
+      const derin = y / ALAN_H;
+      const strata = 1 + Math.sin(y * 0.085) * 0.055 + Math.sin(y * 0.21) * 0.025;
+      const dMul = 1 - derin * 0.14;
+      for (let x = 0; x < W; x++) {
+        const i = y * W + x;
+        const p = i * 4;
+        const r = kum[p], g = kum[p + 1], b = kum[p + 2];
+
+        // 1. Akışkan Kum (KUM): Parlak sıcak bal sarısı plaj kumu
+        kumOut[i] = renk32(
+          sinir(r * 1.04 + 12),
+          sinir(g * 1.02 + 8),
+          sinir(b * 0.88 + 6)
+        );
+
+        // 2. Kazılabilir Sıkı Toprak (TOPRAK): Zengin katmanlı terracotta-kumtaşı
+        const tf = strata * dMul;
+        toprakOut[i] = renk32(
+          sinir(r * 0.86 * tf),
+          sinir(g * 0.67 * tf),
+          sinir(b * 0.56 * tf)
+        );
+
+        // 3. Kırılmaz Ana Kaya (KAYA): Belirgin koyu kıyı arduvaz-granit kayası (taş blok blok dokusu!)
+        const lum = r * 0.35 + g * 0.45 + b * 0.2;
+        const brickY = ((y / 18) | 0);
+        const bx = (x + (brickY & 1) * 20) % 40;
+        const by = y % 18;
+        const seam = (bx === 0 || by === 0) ? 0.72 : (bx === 1 || by === 1) ? 1.12 : 1.0;
+        const kTone = (0.34 + (lum / 255) * 0.44) * seam;
+        kayaOut[i] = renk32(
+          sinir(112 * kTone + 10),
+          sinir(106 * kTone + 12),
+          sinir(118 * kTone + 14)
+        );
+
+        // 4. Kapak yedek doku
+        kapakOut[i] = renk32(sinir(tahta[p] * 1.25), sinir(tahta[p + 1] * 1.12), sinir(tahta[p + 2] * 0.96));
+
+        // 5. Mağara arka planı: Sıcak koyu yeraltı gölgesi
+        magaraOut[i] = renk32(sinir(r * 0.25), sinir(g * 0.17), sinir(b * 0.13));
+      }
+    }
 
     this.src = {
-      [KUM]: yap(kum, (r, g, b) => renk32(sinir(r * 0.85), sinir(g * 1.0), sinir(b * 1.1))), // orijinal v0.26 doğal kum tonu
-      [TOPRAK]: orijinal, // sabit kalan zemin: orijinal sarı kum
-      [KAYA]: orijinal,
-      [KAPAK]: yap(tahta, (r, g, b) => renk32(sinir(r * 1.45), sinir(g * 1.2), sinir(b * 0.95))),
-      magara: yap(kum, (r, g, b) => renk32(sinir(r * 0.24), sinir(g * 0.16), sinir(b * 0.12)))
+      [KUM]: kumOut,
+      [TOPRAK]: toprakOut,
+      [KAYA]: kayaOut,
+      [KAPAK]: kapakOut,
+      magara: magaraOut
     };
     DOKU_ONBELLEK = this.src;
   }
 
-  // Butonların arkası: oyun alanındaki gri kaya kesintisiz aşağı devam eder
+  // Alt kontrol konsolu: oyulmuş gemi güvertesi & pirinç kenarlık
   altKaya() {
-    const yuk = H - ALT, img = this.textures.get("doku_kum").getSourceImage();
+    const yuk = H - ALT;
     const cv = document.createElement("canvas");
     cv.width = W; cv.height = yuk;
     const cx = cv.getContext("2d");
-    const bas = -(ALAN_H % img.height);
-    for (let y = bas; y < yuk; y += img.height) for (let x = 0; x < W; x += img.width) cx.drawImage(img, x, y);
+
+    // Koyu denizci ahşap konsol arka planı
+    const grd = cx.createLinearGradient(0, 0, 0, yuk);
+    grd.addColorStop(0, "#4a2c16");
+    grd.addColorStop(0.18, "#382010");
+    grd.addColorStop(1, "#221208");
+    cx.fillStyle = grd;
+    cx.fillRect(0, 0, W, yuk);
+
+    // Yatay tahta çizgileri
+    cx.strokeStyle = "rgba(18,8,3,0.45)";
+    cx.lineWidth = 3;
+    for (let y = 44; y < yuk; y += 52) {
+      cx.beginPath(); cx.moveTo(0, y); cx.lineTo(W, y); cx.stroke();
+      cx.strokeStyle = "rgba(255,215,150,0.06)";
+      cx.beginPath(); cx.moveTo(0, y + 3); cx.lineTo(W, y + 3); cx.stroke();
+      cx.strokeStyle = "rgba(18,8,3,0.45)";
+    }
+
+    // Üst pirinç-altın şerit ayırıcı
+    const rim = cx.createLinearGradient(0, 0, 0, 14);
+    rim.addColorStop(0, "#ffe484");
+    rim.addColorStop(0.55, "#c98524");
+    rim.addColorStop(1, "#6b3c0c");
+    cx.fillStyle = rim;
+    cx.fillRect(0, 0, W, 14);
+    cx.fillStyle = "#2a1810";
+    cx.fillRect(0, 0, W, 3);
+    cx.fillRect(0, 13, W, 3);
+
+    // Dekoratif pirinç perçinler
+    for (let x = 28; x < W; x += 66) {
+      cx.fillStyle = "#7a4912";
+      cx.beginPath(); cx.arc(x, 7.5, 4, 0, Math.PI * 2); cx.fill();
+      cx.fillStyle = "#fff1a8";
+      cx.beginPath(); cx.arc(x - 1, 6.5, 1.8, 0, Math.PI * 2); cx.fill();
+    }
+
     const key = this.geciciDoku("altkaya" + Date.now());
     this.textures.addCanvas(key, cv);
-    this.add.image(0, ALT, key).setOrigin(0).setDepth(0);
+    this.add.image(0, ALT, key).setOrigin(0).setDepth(0.5);
   }
 
   haritaYukle(bolum) {
     this.g = new Uint8Array(GX * GY);
-    this.srcI = new Int32Array(GX * GY); // kum tanesinin dokudaki yeri (düşerken dokusunu taşır)
+    this.srcI = new Int32Array(GX * GY);
     this.engel = new Uint8Array(GX * GY);
-    this.durgun = new Uint8Array(GX * GY); // kum tanesi kaç karedir hareketsiz
+    this.durgun = new Uint8Array(GX * GY);
     this.kirli = new Uint8Array(GX * GY);
     this.dusmanlar = [];
     this.pervaneler = [];
-    this.dikenler = []; this.testereler = []; this.toplar = [];
+    this.dikenler = [];
+    this.testereler = [];
+    this.toplar = [];
     this.ruzgarYon = new Uint8Array(GX * GY);
     this.reis = null;
     const satirlar = bolum.harita.slice();
@@ -378,17 +474,16 @@ class Oyun extends Phaser.Scene {
         else if (ch === "s") tip = KUM;
         else if (ch === "#") tip = KAYA;
         else if (ch === "k") tip = KAPAK;
-        for (let y = 0; y < HARITA_KARE; y++) for (let x = 0; x < HARITA_KARE; x++) {
-          const i = (r * HARITA_KARE + y) * GX + c * HARITA_KARE + x;
-          this.g[i] = tip;
-          this.srcI[i] = i;
+        for (let y = 0; y < HARITA_KARE; y++) {
+          for (let x = 0; x < HARITA_KARE; x++) {
+            const i = (r * HARITA_KARE + y) * GX + c * HARITA_KARE + x;
+            this.g[i] = tip;
+            this.srcI[i] = i;
+          }
         }
         const px = c * KARE_PX + KARE_PX / 2, py = OY + (r + 1) * KARE_PX;
         let rx = px;
         if (ch === "R") {
-          // Reis hitbox'ı (45 px) bir haritalık kareden (36 px) geniştir. Yanında duvar/kum/toprak varsa
-          // karenin ortasında doğarsa duvarın içine birkaç piksel girer ve zıplayamaz. Bu yüzden duvardan
-          // uzaklaştırılır (haritanın kenarı da duvar sayılır).
           const kati = (k) => k === undefined || "#dskT".includes(k);
           if (kati(s[c - 1]) && !kati(s[c + 1])) rx = c * KARE_PX + 25;
           else if (kati(s[c + 1]) && !kati(s[c - 1])) rx = c * KARE_PX + KARE_PX - 25;
@@ -408,7 +503,7 @@ class Oyun extends Phaser.Scene {
         }
       }
     }
-    // Kaya blokları: haritada 'T' ile işaretli 2x2 karelik kümeler
+
     this.kayalar = [];
     const alinmis = new Set();
     for (let r = 0; r < SATIR; r++) {
@@ -423,52 +518,226 @@ class Oyun extends Phaser.Scene {
     }
     if (!this.reis) this.reis = { x: 60, y: OY, w: 45, h: REIS_BOY, egik: false, vy: 0, yon: 1, yerde: false, kare: 0, pompa: 0, olu: false };
 
-    // Mağara arka planı: başlangıçta üstünde dolu bir şey olan boş kareler
     this.magara = new Uint8Array(GX * GY);
     for (let x = 0; x < GX; x++) {
       let yer = false;
       for (let y = 0; y < GY; y++) {
-        // Kaya bloğu (TAS) mağara saymaz: hareket eden bir nesne. Açıktaki kaya kalkınca arkası gökyüzü olur, mağara izi kalmaz.
         if (this.g[y * GX + x] !== BOS && this.g[y * GX + x] !== TAS) yer = true;
         if (yer) this.magara[y * GX + x] = 1;
       }
     }
   }
 
-  // ---------- Arayüz ----------
-  skorMetni() { return metin("score") + ": " + this.skor; }
-  bolumMetni() { return metin("level") + " " + (this.bolum + 1); }
-  ipucuMetni() { const h = BOLUMLER[this.bolum].ipucu; return h ? (typeof h === "string" ? h : h[DIL] || h.en) : metin("hint"); } // ipucu düz yazı ya da { tr, en } olabilir
+  // ---------- Gömülü Hazine Mücevherleri & Ispanak Gücü ----------
+  hazineKur() {
+    this.hazineler = [];
+    const rng = seededRng(this.bolum + 101);
+    const adaylar = [];
 
-  arayuz() {
-    // Bölüm ve skor sol üstte alt alta, canlar ortada, sağ üstte butonlar (yeniden, ses, dil).
-    this.bolumYazi = this.add.text(24, 16, this.bolumMetni(), { ...YAZI, fontSize: "32px", strokeThickness: 7 }).setDepth(10);
-    this.skorYazi = this.add.text(24, 56, this.skorMetni(), { ...YAZI, fontSize: "32px", color: "#ffe066", strokeThickness: 7 }).setDepth(10);
-    this.ipucu = this.add.text(W / 2, 110, this.ipucuMetni(), { ...YAZI, fontSize: "26px", color: "#fff3c4", strokeThickness: 6 }).setOrigin(0.5).setDepth(10);
-    this.tweens.add({ targets: this.ipucu, alpha: 0, delay: 4000, duration: 800 });
+    // Kazılabilir toprak veya kum içindeki güvenli kareleri topla
+    for (let r = 2; r < SATIR - 2; r++) {
+      for (let c = 1; c < SUTUN - 1; c++) {
+        const gx = c * HARITA_KARE + 3;
+        const gy = r * HARITA_KARE + 3;
+        const tip = this.g[gy * GX + gx];
+        if (tip !== TOPRAK && tip !== KUM) continue;
+        const px = c * KARE_PX + KARE_PX / 2;
+        const py = OY + r * KARE_PX + KARE_PX / 2;
+        if (Math.hypot(px - this.reis.x, py - (this.reis.y - 50)) < 95) continue;
+        adaylar.push({ gx, gy, px, py });
+      }
+    }
+    if (!adaylar.length) return;
 
-    // Canlar (dolu / boş kalp)
-    this.kalpler = [0, 1, 2].slice(0, CAN_MAX).map((i) =>
-      this.add.image(292 + i * 54, 62, i < this.can ? "ui_can_dolu" : "ui_can_bos").setDisplaySize(50, 46).setDepth(10));
+    // Karıştır (Fisher-Yates)
+    for (let i = adaylar.length - 1; i > 0; i--) {
+      const j = Math.floor(rng() * (i + 1));
+      const tmp = adaylar[i]; adaylar[i] = adaylar[j]; adaylar[j] = tmp;
+    }
 
-    // Sağdan sola butonlar
-    let bx = W - 56;
-    const yer = () => { const x = bx; bx -= 94; return x; };
-    this.ikonButon(yer(), 62, "btn_yeniden", 84, () => this.scene.restart({ bolum: this.bolum, skor: this.baslangicSkor, tur: this.tur }));
-    this.muzikBtn = this.ikonButon(yer(), 62, SES_IKON[sesDurumu()], 84, () => this.sesDegistir());
-    this.dilBtn = this.ikonButon(yer(), 62, "btn_dil_" + DIL, 84, () => this.dilDegistir());
+    const hedefAdet = Math.min(4, Math.max(2, Math.floor(adaylar.length / 22) + 2));
+    const turler = [
+      { key: "item_coin", puan: 100, renk: 0xffd94a, ispanak: false, tier: 0 },
+      { key: "item_emerald", puan: 150, renk: 0x3ef2b0, ispanak: false, tier: 1 },
+      { key: "item_ruby", puan: 250, renk: 0xff4b6e, ispanak: false, tier: 2 }
+    ];
 
-    // Pasif özellikler (config.js > ozellik)
-    if (OZ.bolumSecimi) this.ikonButon(yer(), 62, "btn_bolumler", 84, () => this.bolumSecimEkraniAc());
-    if (OZ.tamEkran && !Ads.native && this.sys.game.device.fullscreen.available) {
-      this.ikonButon(yer(), 62, "btn_tamekran", 84, () => {
-        if (this.scale.isFullscreen) this.scale.stopFullscreen(); else this.scale.startFullscreen();
+    const secilen = [];
+    for (const a of adaylar) {
+      if (secilen.length >= hedefAdet) break;
+      if (secilen.some((s) => Math.hypot(s.px - a.px, s.py - a.py) < 115)) continue;
+      secilen.push(a);
+    }
+
+    const ispanakEk = this.dusmanlar.length >= 2 && secilen.length >= 3;
+    secilen.forEach((a, idx) => {
+      const tur = (ispanakEk && idx === secilen.length - 1)
+        ? { key: "item_spinach", puan: 200, renk: 0x6bff7b, ispanak: true, tier: 2 }
+        : turler[idx % turler.length];
+      const spr = this.add.image(a.px, a.py, tur.key)
+        .setDisplaySize(32, 32)
+        .setAlpha(0.32)
+        .setDepth(2.6);
+      const glint = this.add.image(a.px, a.py, "p_sparkle")
+        .setScale(0.75)
+        .setAlpha(0.6)
+        .setDepth(2.7);
+      this.hazineler.push({
+        ...a,
+        ...tur,
+        spr,
+        glint,
+        acik: false,
+        alindi: false,
+        faz: rng() * 6.28
       });
+    });
+  }
+
+  hazineGuncelle(dt, zaman) {
+    const r = this.reis;
+    for (const h of this.hazineler) {
+      if (h.alindi) continue;
+      if (!h.acik) {
+        // Etraftaki hücrelerin en az yarısı kazıldıysa veya döküldüyse hazine ortaya çıkar!
+        let bos = 0, top = 0;
+        for (let dy = -2; dy <= 2; dy++) {
+          for (let dx = -2; dx <= 2; dx++) {
+            top++;
+            if (this.hucre(h.gx + dx, h.gy + dy) === BOS) bos++;
+          }
+        }
+        // Gömülüyken hafif parıltı nabzı
+        const pulse = 0.25 + 0.55 * Math.max(0, Math.sin(zaman * 0.004 + h.faz));
+        h.glint.setAlpha(pulse).setScale(0.55 + pulse * 0.55).setRotation(zaman * 0.002);
+        if (bos / top >= 0.45) {
+          h.acik = true;
+          h.spr.setAlpha(1).setDepth(4.2);
+          h.glint.setDepth(4.3);
+          this.tweens.add({ targets: h.spr, displayWidth: 42, displayHeight: 42, duration: 220, ease: "Back.Out" });
+        }
+      } else {
+        const bob = Math.sin(zaman * 0.0055 + h.faz) * 4.5;
+        h.spr.setPosition(h.px, h.py + bob);
+        h.glint.setPosition(h.px + Math.cos(zaman * 0.004 + h.faz) * 14, h.py + bob - 12)
+          .setAlpha(0.6 + 0.4 * Math.sin(zaman * 0.008))
+          .setRotation(zaman * 0.003);
+
+        // Reis topladı mı?
+        if (!r.olu && Math.abs(h.px - r.x) < 42 && Math.abs(h.py - (r.y - r.h / 2)) < r.h / 2 + 22) {
+          h.alindi = true;
+          h.spr.destroy();
+          h.glint.destroy();
+          this.toplananHazine++;
+          const carpan = this.ispanakKalan > 0 ? 2 : 1;
+          const kazanc = h.puan * carpan;
+          this.vfx.pickup(this, h.px, h.py, h.renk);
+          if (h.ispanak) {
+            this.ispanakKalan = ISPANAK_SURE;
+            Vfx.Sfx.spinach(sesDurumu() < 2);
+            this.vfx.callout(this, h.px, h.py - 30, metin("spinach"), "#7dff8a", 34);
+            this.cameras.main.flash(180, 255, 240, 140, false);
+          } else {
+            Vfx.Sfx.gem(sesDurumu() < 2, h.tier);
+          }
+          this.puanEkle(kazanc, h.px, h.py - 10);
+        }
+      }
+    }
+
+    // Ispanak güç sayacı & altın aura
+    if (this.ispanakKalan > 0) {
+      this.ispanakKalan = Math.max(0, this.ispanakKalan - dt);
+      const ratio = this.ispanakKalan / ISPANAK_SURE;
+      this.ispanakAura
+        .setPosition(r.x, r.y - r.h * 0.52)
+        .setAlpha(0.24 + 0.14 * Math.sin(zaman * 0.02))
+        .setScale(0.95 + 0.12 * Math.sin(zaman * 0.015));
+      if (this.ispanakBarBg) {
+        this.ispanakBarBg.setVisible(true);
+        this.ispanakBarFill.setVisible(true).setScale(ratio, 1);
+      }
+    } else {
+      this.ispanakAura.setAlpha(0);
+      if (this.ispanakBarBg) {
+        this.ispanakBarBg.setVisible(false);
+        this.ispanakBarFill.setVisible(false);
+      }
     }
   }
 
-  // Dil değişince ekrandaki yazılar yerinde güncellenir; oyun yeniden başlamaz.
+  // ---------- Yenilenmiş Denizci HUD Arayüzü ----------
+  skorMetni() { return metin("score") + ": " + this.skor; }
+  bolumMetni() { return metin("level") + " " + (this.bolum + 1); }
+  ipucuMetni() { const h = BOLUMLER[this.bolum].ipucu; return h ? (typeof h === "string" ? h : h[DIL] || h.en) : metin("hint"); }
+
+  arayuz() {
+    // Üst ahşap-pirinç yarı saydam HUD şeridi
+    const hudBg = this.add.graphics().setDepth(9);
+    hudBg.fillStyle(0x2a1810, 0.72);
+    hudBg.fillRoundedRect(12, 10, 232, 88, 18);
+    hudBg.lineStyle(3.5, 0xe8b042, 0.95);
+    hudBg.strokeRoundedRect(12, 10, 232, 88, 18);
+
+    // Kalplerin arkasındaki zarif koyu kapsül
+    hudBg.fillStyle(0x2a1810, 0.58);
+    hudBg.fillRoundedRect(256, 28, 162, 54, 27);
+    hudBg.lineStyle(3, 0xe8b042, 0.85);
+    hudBg.strokeRoundedRect(256, 28, 162, 54, 27);
+
+    this.bolumYazi = this.add.text(28, 18, this.bolumMetni(), { ...YAZI, fontSize: "26px", color: "#fff7db", strokeThickness: 6 }).setDepth(10);
+    this.skorYazi = this.add.text(28, 52, this.skorMetni(), { ...YAZI, fontSize: "27px", color: "#ffe159", strokeThickness: 6 }).setDepth(10);
+
+    // Can kalpleri
+    this.kalpler = [0, 1, 2].slice(0, CAN_MAX).map((i) =>
+      this.add.image(287 + i * 50, 55, i < this.can ? "ui_can_dolu" : "ui_can_bos").setDisplaySize(44, 40).setDepth(10)
+    );
+
+    // Sağ üst butonlar (Yeniden, Ses, Dil, Bölümler) — dengeli kompakt yerleşim
+    let bx = W - 44;
+    const step = OZ.bolumSecimi ? 74 : 88;
+    const btnSz = OZ.bolumSecimi ? 68 : 78;
+    const yer = () => { const x = bx; bx -= step; return x; };
+    this.ikonButon(yer(), 55, "btn_yeniden", btnSz, () => {
+      Vfx.Sfx.click(sesDurumu() < 2);
+      this.scene.restart({ bolum: this.bolum, skor: this.baslangicSkor, tur: this.tur, oldu: this.bolumdeOldu });
+    });
+    this.muzikBtn = this.ikonButon(yer(), 55, SES_IKON[sesDurumu()], btnSz, () => this.sesDegistir());
+    this.dilBtn = this.ikonButon(yer(), 55, "btn_dil_" + DIL, btnSz, () => this.dilDegistir());
+    if (OZ.bolumSecimi) {
+      this.ikonButon(yer(), 55, "btn_bolumler", btnSz, () => {
+        Vfx.Sfx.click(sesDurumu() < 2);
+        this.bolumSecimEkraniAc();
+      });
+    }
+    if (OZ.tamEkran && !Ads.native && this.sys.game.device.fullscreen.available) {
+      this.ikonButon(yer(), 55, "btn_tamekran", btnSz, () => {
+        if (this.scale.isFullscreen) this.scale.stopFullscreen(); else this.scale.startFullscreen();
+      });
+    }
+
+    // Ispanak Turbo enerji çubuğu (sadece güç aktifken görünür)
+    this.ispanakBarBg = this.add.rectangle(W / 2, 114, 240, 14, 0x2a1810, 0.85)
+      .setStrokeStyle(2.5, 0xffe46b, 1).setDepth(12).setVisible(false);
+    this.ispanakBarFill = this.add.rectangle(W / 2 - 116, 114, 232, 8, 0x6bff7b, 1)
+      .setOrigin(0, 0.5).setDepth(12.1).setVisible(false);
+
+    // Zarif kayan bölüm ipucu şeridi
+    this.ipucu = this.add.text(W / 2, 115, this.ipucuMetni(), {
+      ...YAZI, fontSize: "24px", color: "#fff6cc", strokeThickness: 6
+    }).setOrigin(0.5).setDepth(11).setAlpha(0);
+    this.tweens.add({
+      targets: this.ipucu,
+      alpha: 1,
+      duration: 280,
+      onComplete: () => {
+        this.tweens.add({ targets: this.ipucu, alpha: 0, delay: 3600, duration: 750 });
+      }
+    });
+  }
+
   dilDegistir() {
+    Vfx.Sfx.click(sesDurumu() < 2);
     DIL = DIL === "tr" ? "en" : "tr";
     kayitYaz("dpd_dil", DIL);
     this.dilBtn.setTexture("btn_dil_" + DIL);
@@ -477,17 +746,14 @@ class Oyun extends Phaser.Scene {
     this.ipucu.setText(this.ipucuMetni());
   }
 
-  // Kalp göstergesini güncelle; kaybedilen kalp kısa bir "pop" yapar
   kalpGuncelle(kaybedilen) {
     this.kalpler.forEach((k, i) => k.setTexture(i < this.can ? "ui_can_dolu" : "ui_can_bos"));
     if (kaybedilen !== undefined && this.kalpler[kaybedilen]) {
       const k = this.kalpler[kaybedilen];
-      this.tweens.add({ targets: k, scaleX: k.scaleX * 1.5, scaleY: k.scaleY * 1.5, yoyo: true, duration: 180, repeat: 1 });
+      this.tweens.add({ targets: k, scaleX: k.scaleX * 1.55, scaleY: k.scaleY * 1.55, yoyo: true, duration: 180, repeat: 1 });
     }
   }
 
-  // Müzik: tercih açıksa ve zaten çalmıyorsa başlatır. Tarayıcı, kullanıcı ekrana dokunmadan ses
-  // çalmaya izin vermez; ses kilitliyse ilk dokunuşta (unlocked) başlar.
   muzikBaslat() {
     if (!muzikAcikMi() || !this.cache.audio.exists("ses_muzik")) return;
     if (MUZIK && MUZIK.isPlaying) return;
@@ -498,73 +764,64 @@ class Oyun extends Phaser.Scene {
     } catch (e) {}
   }
 
-  // Ses düğmesine basınca sırayla: hepsi açık -> müzik kapalı -> hepsi kapalı -> hepsi açık
   sesDegistir() {
     kayitYaz("dpd_ses", (sesDurumu() + 1) % 3);
     this.sesUygula();
     this.muzikBtn.setTexture(SES_IKON[sesDurumu()]);
+    Vfx.Sfx.click(sesDurumu() < 2);
   }
 
-  // Kayıtlı ses durumunu uygular: durum 2'de bütün sesler (efekt, rüzgar, müzik) susar.
   sesUygula() {
     const d = sesDurumu();
-    this.sound.mute = d === 2; // + ses() ve döngü sesleri durum 2'de zaten hiç çalmaz (mute bazı tarayıcılarda geç uygulanır)
+    this.sound.mute = d === 2;
     if (d === 2) { if (this.ruzgarSes) this.ruzgarSesiAyarla(false); this.dusmeSesiDurdur(); }
     if (d === 0) this.muzikBaslat();
     else if (MUZIK) { try { MUZIK.stop(); } catch (e) {} }
   }
 
+  // ---------- Yıldızlı Sayfalı Bölüm Seçim Ekranı ----------
   bolumSecimEkraniAc() {
     if (this.bolumPaneliAcik) return;
     this.bolumPaneliAcik = true;
 
     const overlay = this.add.container(0, 0).setDepth(60);
-
-    // Arka plan karartması
-    const bg = this.add.rectangle(W / 2, H / 2, W, H, 0x000000, 0.65).setInteractive();
+    const bg = this.add.rectangle(W / 2, H / 2, W, H, 0x0c0704, 0.72).setInteractive();
     overlay.add(bg);
 
-    // Büyük ahşap pano (çapalı). Görselin en/boy oranı korunur ki çerçeve ve çapa yamulmasın.
-    const panelH = 1000, panelW = Math.round(panelH * 0.582);
-    const panelY = H / 2 - 15;
-    const panel = this.add.image(W / 2, panelY, "panel_bolumler");
-    panel.setDisplaySize(panelW, panelH);
+    const panelH = 1020, panelW = Math.round(panelH * 0.64);
+    const panelY = H / 2;
+    const panel = this.add.image(W / 2, panelY, "panel_bolumler").setDisplaySize(panelW, panelH);
     overlay.add(panel);
 
-    // Başlık
-    // Başlık, çapa ve ipin hemen altında, parşömenin üst kısmında
-    const baslik = this.add.text(W / 2, panelY - 300, metin("levels"), {
-      ...YAZI,
-      fontSize: "44px",
-      color: "#ffd670",
-      stroke: "#3d240e",
-      strokeThickness: 8
+    const baslik = this.add.text(W / 2, panelY - 285, metin("levels"), {
+      ...YAZI, fontSize: "42px", color: "#ffe066", strokeThickness: 8
     }).setOrigin(0.5);
     overlay.add(baslik);
 
-    // Kapatma butonu (Sağ üst "✖")
-    const kapatBtn = this.add.text(W / 2 + panelW / 2 - 85, panelY - 300, "✖", {
-      fontFamily: "Arial Black, Arial",
-      fontSize: "40px",
-      color: "#ff7675",
-      stroke: "#2d1606",
-      strokeThickness: 6
+    // Toplam kazanılan yıldız sayacı
+    const maxStar = BOLUMLER.length * 3;
+    const starBadge = this.add.text(W / 2, panelY - 235, `★ ${toplamYildiz()} / ${maxStar}`, {
+      ...YAZI, fontSize: "24px", color: "#fff3b8", strokeThickness: 6
+    }).setOrigin(0.5);
+    overlay.add(starBadge);
+
+    const kapatBtn = this.add.text(W / 2 + panelW / 2 - 74, panelY - 285, "✖", {
+      ...YAZI, fontSize: "38px", color: "#ff7675", strokeThickness: 6
     }).setOrigin(0.5).setInteractive({ useHandCursor: true });
     kapatBtn.on("pointerdown", () => {
+      Vfx.Sfx.click(sesDurumu() < 2);
       this.bolumPaneliAcik = false;
       overlay.destroy();
     });
     overlay.add(kapatBtn);
 
-    // Sadece açılmış bölümler gösterilir (ulaşılan en yüksek bölüme kadar)
     const toplamGosterilecek = Math.min(enYuksekBolum(this.bolum + 1), BOLUMLER.length);
+    const yildizMap = yildizOku();
 
-    // Sayfalı seviye ızgarası: 3 sütun x 4 satır, alttaki oklarla sayfa değişir
     const sutunSayisi = 3, satirSayisi = 4, sayfaBasi = sutunSayisi * satirSayisi;
-    // Ölçüler parşömenin iç alanına (çerçevenin içi) sığacak şekilde seçildi
-    const butonCapi = 116, aralikX = 146, aralikY = 145;
+    const butonCapi = 108, aralikX = 148, aralikY = 142;
     const baslangicX = W / 2 - aralikX;
-    const baslangicY = panelY - 200;
+    const baslangicY = panelY - 155;
     const sayfaSayisi = Math.max(1, Math.ceil(toplamGosterilecek / sayfaBasi));
     let sayfa = Math.min(sayfaSayisi - 1, Math.floor(Math.min(this.bolum, toplamGosterilecek - 1) / sayfaBasi));
 
@@ -579,49 +836,51 @@ class Oyun extends Phaser.Scene {
         const bx = baslangicX + (k % sutunSayisi) * aralikX;
         const by = baslangicY + Math.floor(k / sutunSayisi) * aralikY;
 
-        const btnItem = this.add.image(bx, by, "btn_bolum_daire");
-        btnItem.setDisplaySize(butonCapi, butonCapi).setInteractive({ useHandCursor: true });
+        const btnItem = this.add.image(bx, by, "btn_bolum_daire")
+          .setDisplaySize(butonCapi, butonCapi)
+          .setInteractive({ useHandCursor: true });
 
-        // Üzerindeki bölüm numarası
-        const noTxt = this.add.text(bx, by, (idx + 1).toString(), {
-          ...YAZI,
-          fontSize: "46px",
-          color: idx === this.bolum ? "#ffeaa7" : "#ffffff",
-          stroke: "#3d240e",
-          strokeThickness: 8
+        const noTxt = this.add.text(bx, by - 6, (idx + 1).toString(), {
+          ...YAZI, fontSize: "40px", color: idx === this.bolum ? "#ffeaa7" : "#ffffff", strokeThickness: 7
         }).setOrigin(0.5);
 
-        // Aktif oynanan bölüm vurgusu
+        izgara.add(btnItem);
+        izgara.add(noTxt);
+
+        // Altında kazanılmış mini yıldızlar (madalyonun üstünde görünür!)
+        const ySayi = yildizMap[idx] || 0;
+        for (let s = 0; s < 3; s++) {
+          const st = this.add.image(bx + (s - 1) * 26, by + 40, s < ySayi ? "ui_star_full" : "ui_star_empty")
+            .setDisplaySize(26, 26);
+          izgara.add(st);
+        }
+
         if (idx === this.bolum) {
-          btnItem.setTint(0xfffae6);
+          btnItem.setTint(0xfff5cc);
           this.tweens.add({
             targets: btnItem,
-            scaleX: (butonCapi / btnItem.width) * 1.06,
-            scaleY: (butonCapi / btnItem.height) * 1.06,
+            scaleX: (butonCapi / btnItem.width) * 1.07,
+            scaleY: (butonCapi / btnItem.height) * 1.07,
             yoyo: true,
             repeat: -1,
-            duration: 600
+            duration: 580
           });
         }
 
         const hedefBolum = idx;
         btnItem.on("pointerdown", () => {
-          this.ses("ses_kapak", { volume: 0.8 });
+          this.ses("ses_kapak", { volume: 0.7 });
           this.bolumPaneliAcik = false;
           overlay.destroy();
           this.scene.restart({ bolum: hedefBolum, skor: 0, tur: this.tur });
         });
-
-        izgara.add(btnItem);
-        izgara.add(noTxt);
       }
       sayfaTxt.setText((sayfa + 1) + " / " + sayfaSayisi);
       solOk.setAlpha(sayfa > 0 ? 1 : 0.35);
       sagOk.setAlpha(sayfa < sayfaSayisi - 1 ? 1 : 0.35);
     };
 
-    // Alt boşlukta sayfa okları ve sayfa numarası
-    const okY = panelY + 352, okBoy = 100;
+    const okY = panelY + 372, okBoy = 92;
     const okButon = (x, key, yon) => {
       const b = this.add.image(x, okY, key).setInteractive({ useHandCursor: true });
       const olcek = okBoy / b.width;
@@ -631,7 +890,7 @@ class Oyun extends Phaser.Scene {
         const yeni = sayfa + yon;
         if (yeni < 0 || yeni >= sayfaSayisi) return;
         sayfa = yeni;
-        this.ses("ses_kapak", { volume: 0.5 });
+        Vfx.Sfx.click(sesDurumu() < 2);
         sayfaCiz();
       });
       const geri = () => b.setScale(olcek);
@@ -642,25 +901,18 @@ class Oyun extends Phaser.Scene {
     };
     const solOk = okButon(W / 2 - 150, "btn_sayfa_sol", -1);
     const sagOk = okButon(W / 2 + 150, "btn_sayfa_sag", 1);
-    const sayfaTxt = this.add.text(W / 2, okY, "", {
-      ...YAZI,
-      fontSize: "38px",
-      color: "#ffd670",
-      stroke: "#3d240e",
-      strokeThickness: 7
-    }).setOrigin(0.5);
+    const sayfaTxt = this.add.text(W / 2, okY, "", { ...YAZI, fontSize: "34px", color: "#ffe066", strokeThickness: 7 }).setOrigin(0.5);
     overlay.add(sayfaTxt);
 
     sayfaCiz();
   }
 
-  // Resimli buton: basınca küçülür
   ikonButon(x, y, key, boyut, bas, birak) {
     const b = this.add.image(x, y, key).setDepth(20).setInteractive({ useHandCursor: true });
     const olcek = boyut / b.width;
     b.setScale(olcek);
-    b.on("pointerdown", () => { b.setScale(olcek * 0.9); bas && bas(); });
-    const geri = () => { b.setScale(olcek); birak && birak(); };
+    b.on("pointerdown", () => { b.setScale(olcek * 0.9); b.setTint(0xfff0cc); bas && bas(); });
+    const geri = () => { b.setScale(olcek); b.clearTint(); birak && birak(); };
     b.on("pointerup", geri);
     b.on("pointerout", geri);
     return b;
@@ -668,25 +920,29 @@ class Oyun extends Phaser.Scene {
 
   kontroller() {
     this.input.addPointer(3);
-    // Butonlar (aralar sıkı): sol, sağ, eğil, pompa
-    this.ikonButon(91, KONTROL_Y, "btn_sol", 170, () => (this.tuslar.sol = true), () => (this.tuslar.sol = false));
-    this.ikonButon(265, KONTROL_Y, "btn_sag", 170, () => (this.tuslar.sag = true), () => (this.tuslar.sag = false));
-    this.egilBtn = this.ikonButon(439, KONTROL_Y, "btn_egil", 170, () => this.egilTikla());
-    this.ikonButon(618, KONTROL_Y, "btn_pompa", 180, () => this.pompala());
-    this.ikonButon(618, KONTROL_Y - 170, "btn_zipla", 120, () => this.zipla()).setAlpha(0.92); // zıpla: pompanın hemen üstünde
-    this.add.text(W - 10, H - 8, (window.OYUN_CONFIG && OYUN_CONFIG.surum) || "v0.01", { fontFamily: "Arial", fontSize: "22px", color: "#ffffff", stroke: "#3b2412", strokeThickness: 4 }).setOrigin(1, 1).setDepth(30);
+    this.ikonButon(91, KONTROL_Y, "btn_sol", 164, () => (this.tuslar.sol = true), () => (this.tuslar.sol = false));
+    this.ikonButon(263, KONTROL_Y, "btn_sag", 164, () => (this.tuslar.sag = true), () => (this.tuslar.sag = false));
+    this.egilBtn = this.ikonButon(435, KONTROL_Y, "btn_egil", 160, () => this.egilTikla());
+    this.ikonButon(618, KONTROL_Y, "btn_pompa", 178, () => this.pompala());
+    this.ikonButon(618, KONTROL_Y - 166, "btn_zipla", 118, () => this.ziplaIstek()).setAlpha(0.95);
+
+    this.add.text(W - 12, H - 8, (window.OYUN_CONFIG && OYUN_CONFIG.surum) || "v2.0", {
+      fontFamily: "Arial", fontWeight: "bold", fontSize: "20px", color: "#ffe6a8", stroke: "#2a1810", strokeThickness: 4
+    }).setOrigin(1, 1).setDepth(30).setAlpha(0.85);
 
     // Kapaklara dokunma
     this.input.on("pointerdown", (p) => {
-      if (this.durum !== "oyun" || p.y < OY || p.y >= ALT) return;
+      if (this.durum !== "oyun" || this.bolumPaneliAcik || p.y < OY || p.y >= ALT) return;
       const gx = Math.floor(p.x / C), gy = Math.floor((p.y - OY) / C);
-      for (let dy = -4; dy <= 4; dy++) for (let dx = -4; dx <= 4; dx++) {
-        const x = gx + dx, y = gy + dy;
-        if (x >= 0 && x < GX && y >= 0 && y < GY && this.g[y * GX + x] === KAPAK) { this.kapakAc(x, y); return; }
+      for (let dy = -4; dy <= 4; dy++) {
+        for (let dx = -4; dx <= 4; dx++) {
+          const x = gx + dx, y = gy + dy;
+          if (x >= 0 && x < GX && y >= 0 && y < GY && this.g[y * GX + x] === KAPAK) { this.kapakAc(x, y); return; }
+        }
       }
     });
 
-    // Bilgisayarda test için klavye
+    // Klavye kontrolleri
     const k = this.input.keyboard;
     if (k) {
       k.on("keydown-LEFT", () => (this.tuslar.sol = true));
@@ -695,39 +951,56 @@ class Oyun extends Phaser.Scene {
       k.on("keyup-RIGHT", () => (this.tuslar.sag = false));
       k.on("keydown-SPACE", () => this.pompala());
       k.on("keydown-DOWN", () => { if (!this.reis.egik) this.egilTikla(); });
-      k.on("keydown-UP", () => { if (this.reis.egik) this.egilTikla(); else this.zipla(); });
-      k.on("keydown-R", () => this.scene.restart({ bolum: this.bolum, skor: this.baslangicSkor, tur: this.tur }));
+      k.on("keydown-UP", () => { if (this.reis.egik) this.egilTikla(); else this.ziplaIstek(); });
+      k.on("keydown-R", () => this.scene.restart({ bolum: this.bolum, skor: this.baslangicSkor, tur: this.tur, oldu: this.bolumdeOldu }));
     }
   }
 
-  // Eğil / kalk: bir kez basınca eğik kalır, tekrar basınca kalkar (tavan alçaksa kalkamaz)
   egilTikla() {
     const r = this.reis;
     if (this.durum !== "oyun" || r.olu) return;
-    if (!r.egik) r.egik = true;
-    else if (this.kalkabilir(r)) r.egik = false;
+    if (!r.egik) { r.egik = true; r.squashX = 1.15; r.squashY = 0.85; }
+    else if (this.kalkabilir(r)) { r.egik = false; r.squashX = 0.9; r.squashY = 1.12; }
   }
 
-  // Zıpla: sadece yerdeyken (eğikse önce kalkar)
-  zipla() {
+  // Zıplama tamponu ile daha akıcı mobil kontrol
+  ziplaIstek() {
     const r = this.reis;
-    if (this.durum !== "oyun" || r.olu || !r.yerde) return;
+    if (this.durum !== "oyun" || r.olu) return;
+    r.ziplaTampon = ZIPLA_TAMPON;
+    this.ziplaDene();
+  }
+
+  ziplaDene() {
+    const r = this.reis;
+    if (this.durum !== "oyun" || r.olu || r.ziplaTampon <= 0) return;
+    if (!r.yerde && r.coyote <= 0) return;
     if (r.egik) { if (this.kalkabilir(r)) r.egik = false; else return; }
-    r.vy = -ZIPLA_V; r.yerde = false; r.zipliyor = true; r.ziplaGecen = 0;
+    r.vy = -ZIPLA_V;
+    r.yerde = false;
+    r.coyote = 0;
+    r.ziplaTampon = 0;
+    r.zipliyor = true;
+    r.ziplaGecen = 0;
     r.idleSure = 0;
+    r.squashX = 0.84;
+    r.squashY = 1.18;
+    this.vfx.stepDust(r.x, r.y - 4, 5);
     this.ses("ses_adim2", { volume: 0.7, detune: 400 });
   }
 
   // ---------- Kaya ----------
   kayaYaz(k, tip) {
-    for (let y = k.gy; y < k.gy + k.h; y++) for (let x = k.gx; x < k.gx + k.w; x++) {
-      if (y < 0 || y >= GY) continue;
-      const i = y * GX + x;
-      this.g[i] = tip; this.kirlet(i);
+    for (let y = k.gy; y < k.gy + k.h; y++) {
+      for (let x = k.gx; x < k.gx + k.w; x++) {
+        if (y < 0 || y >= GY) continue;
+        const i = y * GX + x;
+        this.g[i] = tip;
+        this.kirlet(i);
+      }
     }
   }
 
-  // Reis'in hemen önündeki (1 px) kaya
   kayaOnde(r, yon) {
     const b = this.govde(r, yon);
     const sx = yon > 0 ? b.x1 : b.x0;
@@ -738,14 +1011,12 @@ class Oyun extends Phaser.Scene {
     return null;
   }
 
-  // Reis kayayı iter: kaya bir tane (6 px) ilerler, Reis arkasından yürür. Önü kumsa/kayaysa kaya sıkışır.
   kayaIt(r, k, yon, hizx) {
     const kenar = yon > 0 ? k.gx * C - (r.x + r.w / 2) : (r.x - r.w / 2) - (k.gx + k.w) * C;
     if (kenar < 1.5) this.kayaKay(k, yon, 0, true);
     return this.yatay(r, hizx * KAYA_ITME, false);
   }
 
-  // Kayayı bir kum tanesi kaydır (sx,sy ∈ -1,0,1). Boşsa kayar, ezdiği düşmanı patlatır, üstündeki Reis'i taşır.
   kayaKay(k, sx, sy, reisItiyor) {
     if (k.gx + sx < 0 || k.gx + sx + k.w > GX) return false;
     if (sx) { const cx = sx > 0 ? k.gx + k.w : k.gx - 1; for (let y = k.gy; y < k.gy + k.h; y++) if (this.hucre(cx, y) !== BOS) return false; }
@@ -756,15 +1027,16 @@ class Oyun extends Phaser.Scene {
     }
     const r = this.reis;
     const nx0 = (k.gx + sx) * C, nx1 = (k.gx + sx + k.w) * C, ny0 = OY + (k.gy + sy) * C, ny1 = OY + (k.gy + sy + k.h) * C;
-    // Reis kayanın üstünde mi duruyor (taşınacak)
     const uste = !r.olu && r.yerde && Math.floor((r.y - OY) / C) === k.gy && r.x + r.w / 2 > k.gx * C && r.x - r.w / 2 < (k.gx + k.w) * C;
-    if (uste && sy < 0) { const bb = this.govde(r, 0, -C); for (let x = bb.x0; x <= bb.x1; x++) if (this.katiMi(x, bb.y0)) return false; } // üstündeki Reis tavana sıkışmasın
+    if (uste && sy < 0) { const bb = this.govde(r, 0, -C); for (let x = bb.x0; x <= bb.x1; x++) if (this.katiMi(x, bb.y0)) return false; }
     if (!r.olu && !reisItiyor && !uste) {
       const ox = Math.min(nx1, r.x + r.w / 2) - Math.max(nx0, r.x - r.w / 2), oy = Math.min(ny1, r.y) - Math.max(ny0, r.y - r.h);
       if (ox > 2 && oy > 2) { if (sy > 0) this.olum(); else return false; }
     }
-    // yeni hücreler
-    if (sx) { const ex = sx > 0 ? k.gx : k.gx + k.w - 1, yx = sx > 0 ? k.gx + k.w : k.gx - 1; for (let y = k.gy; y < k.gy + k.h; y++) { this.g[y * GX + ex] = BOS; this.kirlet(y * GX + ex); this.g[y * GX + yx] = TAS; this.kirlet(y * GX + yx); } }
+    if (sx) {
+      const ex = sx > 0 ? k.gx : k.gx + k.w - 1, yx = sx > 0 ? k.gx + k.w : k.gx - 1;
+      for (let y = k.gy; y < k.gy + k.h; y++) { this.g[y * GX + ex] = BOS; this.kirlet(y * GX + ex); this.g[y * GX + yx] = TAS; this.kirlet(y * GX + yx); }
+    }
     if (sy) {
       const ey = sy > 0 ? k.gy : k.gy + k.h - 1, yy = sy > 0 ? k.gy + k.h : k.gy - 1;
       for (let x = k.gx; x < k.gx + k.w; x++) {
@@ -777,7 +1049,6 @@ class Oyun extends Phaser.Scene {
       if (sx) this.yatay(r, sx * C, false);
       if (sy) r.y += sy * C;
     }
-    // ezilen düşmanlar
     for (const d of this.dusmanlar) {
       if (d.olu) continue;
       const ox = Math.min(nx1, d.x + d.w / 2) - Math.max(nx0, d.x - d.w / 2), oy = Math.min(ny1, d.y) - Math.max(ny0, d.y - d.h);
@@ -789,7 +1060,6 @@ class Oyun extends Phaser.Scene {
   kayaGuncelle(dt) {
     for (const k of this.kayalar) {
       if (k.gy > GY + 2) { if (k.spr) { k.spr.destroy(); k.spr = null; } continue; }
-      // rüzgar: kayanın hava alan yüzeyindeki hücreye bakılır (kayanın kendisi ışını durdurur)
       const ym = k.gy + (k.h >> 1), xm = k.gx + (k.w >> 1);
       let yukari = false;
       if (this.ruzgarAt(k.gx - 1, ym) === 1) k.rx += RUZGAR_HIZ * 0.7 * dt;
@@ -797,17 +1067,24 @@ class Oyun extends Phaser.Scene {
       else k.rx = 0;
       if (this.ruzgarAt(xm, k.gy + k.h) === 3) { yukari = true; k.ry += 85 * dt; } else k.ry = 0;
       while (Math.abs(k.rx) >= C) { const s = Math.sign(k.rx); if (!this.kayaKay(k, s, 0, false)) { k.rx = 0; break; } k.rx -= s * C; }
-      if (yukari) { k.vy = 0; k.dy = 0; while (k.ry >= C) { if (!this.kayaKay(k, 0, -1, false)) { k.ry = 0; break; } k.ry -= C; } }
-      else {
+      if (yukari) {
+        k.vy = 0; k.dy = 0;
+        while (k.ry >= C) { if (!this.kayaKay(k, 0, -1, false)) { k.ry = 0; break; } k.ry -= C; }
+      } else {
         let bos = true;
         for (let x = k.gx; x < k.gx + k.w && bos; x++) if (this.hucre(x, k.gy + k.h) !== BOS) bos = false;
         if (bos) {
-          k.vy = Math.min(k.vy + YERCEKIMI * dt, MAX_DUSME); k.dy += k.vy * dt;
+          k.vy = Math.min(k.vy + YERCEKIMI * dt, MAX_DUSME);
+          k.dy += k.vy * dt;
           while (k.dy >= C) { if (!this.kayaKay(k, 0, 1, false)) { k.vy = 0; k.dy = 0; break; } k.dy -= C; }
         } else {
-          if (k.vy > 300) { this.cameras.main.shake(90, 0.004); this.ses("ses_dustu", { volume: 0.8 }); }
+          if (k.vy > 300) {
+            this.cameras.main.shake(110, 0.0055);
+            this.ses("ses_dustu", { volume: 0.85 });
+            this.vfx.landRing(this, (k.gx + k.w / 2) * C, OY + (k.gy + k.h) * C, true);
+            Vfx.vibrate(25);
+          }
           k.vy = 0; k.dy = 0;
-          // Altında destek yarıdan azsa (4 tane ve altı) kaya kenardan kayıp devrilir
           let sol = 0, sag = 0;
           for (let x = 0; x < k.w; x++) if (this.hucre(k.gx + x, k.gy + k.h) !== BOS) { if (x < k.w / 2) sol++; else sag++; }
           if (sol + sag > 0 && sol + sag <= 4) {
@@ -817,29 +1094,31 @@ class Oyun extends Phaser.Scene {
           } else k.dev = 0;
         }
       }
-      // görsel: kaya hücre ızgarasına oturur (yarım hücrede durursa kum ile arasında boşluk görünür)
       k.sx = k.gx * C; k.sy = OY + k.gy * C;
       k.spr.setPosition(k.sx, k.sy);
     }
   }
 
-  // ---------- Dikenler, testereler, sallanan toplar ----------
+  // ---------- Tehlikeler ----------
   tehlikeKur() {
     this.dikenler.forEach((d) => {
       const yer = d.tip === "yer";
-      d.spr = this.add.image(d.x, yer ? d.y1 : d.y0, yer ? "spike_up" : "spike_dn").setOrigin(0.5, yer ? 1 : 0).setDisplaySize(36, yer ? 48 : 38).setDepth(3);
+      d.spr = this.add.image(d.x, yer ? d.y1 : d.y0, yer ? "spike_up" : "spike_dn")
+        .setOrigin(0.5, yer ? 1 : 0).setDisplaySize(36, yer ? 48 : 38).setDepth(3);
     });
     this.testereler.forEach((t) => {
       t.spr = this.add.image(t.x, t.y, "saw").setDisplaySize(68, 68).setDepth(3.6);
       if (t.mod === "firlat") {
-        t.spr.setInteractive(new Phaser.Geom.Circle(64, 64, 90), Phaser.Geom.Circle.Contains);
+        t.spr.setInteractive(new Phaser.Geom.Circle(72, 72, 95), Phaser.Geom.Circle.Contains);
         t.spr.on("pointerdown", () => this.testereFirlat(t));
+        // Fırlatılabilir testere için hafif altın parıltı göstergesi
+        t.halka = this.add.circle(t.x, t.y, 38, 0xffe46b, 0).setStrokeStyle(3, 0xffe46b, 0.7).setDepth(3.55);
       }
     });
     this.toplar.forEach((b) => {
       b.spr = this.add.image(b.px, b.py + b.uz, "ball").setDisplaySize(64, 64).setDepth(4);
       if (b.mod === "dokun") {
-        b.spr.setInteractive(new Phaser.Geom.Circle(64, 64, 95), Phaser.Geom.Circle.Contains);
+        b.spr.setInteractive(new Phaser.Geom.Circle(72, 72, 95), Phaser.Geom.Circle.Contains);
         b.spr.on("pointerdown", () => this.topDokun(b));
       }
     });
@@ -849,24 +1128,25 @@ class Oyun extends Phaser.Scene {
   testereFirlat(t) {
     if (this.durum !== "oyun" || t.durum !== "bekle") return;
     t.durum = "ucus";
-    this.ses("ses_kapak", { volume: 0.5, detune: 600 });
+    if (t.halka) { t.halka.destroy(); t.halka = null; }
+    this.vfx.shockwave(this, t.x, t.y, 0xffe46b, 50);
+    this.ses("ses_kapak", { volume: 0.55, detune: 600 });
   }
 
   topDokun(b) {
     if (this.durum !== "oyun") return;
     b.acik = !b.acik;
     if (b.acik) b.t = 0;
+    Vfx.Sfx.click(sesDurumu() < 2);
   }
 
   reisOldur() { if (!this.reis.olu) this.olum(); }
 
-  // Daire (cx,cy,rad) ile kutu kesişiyor mu
   daireKutu(cx, cy, rad, x0, y0, x1, y1) {
     const nx = Math.max(x0, Math.min(cx, x1)), ny = Math.max(y0, Math.min(cy, y1));
     return (cx - nx) * (cx - nx) + (cy - ny) * (cy - ny) < rad * rad;
   }
 
-  // Bir tehlike (daire) Reis'e ve düşmanlara değiyor mu: değerse Reis ölür, düşman patlar
   daireVurus(cx, cy, rad, dusmanlari = true) {
     const r = this.reis;
     if (!r.olu && this.daireKutu(cx, cy, rad, r.x - r.w / 2 + 5, r.y - r.h + 6, r.x + r.w / 2 - 5, r.y - 2)) this.reisOldur();
@@ -885,15 +1165,14 @@ class Oyun extends Phaser.Scene {
 
   tehlikeGuncelle(dt, zaman) {
     const r = this.reis;
-    // Dikenler: kum / kaya ile örtülürse etkisiz olur
     for (const d of this.dikenler) {
       if (this.kare % 4 === 0) { d.aktif = this.dikenDoluluk(d) < 0.5; d.spr.setVisible(d.aktif); }
       if (!d.aktif) continue;
       const x0 = d.x - 12, x1 = d.x + 12, y0 = d.tip === "yer" ? d.y1 - 44 : d.y0, y1 = d.tip === "yer" ? d.y1 : d.y0 + 34;
       if (!r.olu && r.x + r.w / 2 - 6 > x0 && r.x - r.w / 2 + 6 < x1 && Math.min(y1, r.y) - Math.max(y0, r.y - r.h) > 5) this.reisOldur();
     }
-    // Testereler
     for (const t of this.testereler) {
+      if (t.halka) t.halka.setAlpha(0.35 + 0.4 * Math.sin(zaman * 0.008)).setScale(0.95 + 0.08 * Math.sin(zaman * 0.008));
       if (t.mod === "ray") {
         const nx = t.x + t.yon * RAY_HIZ * dt, cx = Math.floor((nx + t.yon * TESTERE_R) / C);
         let engel = cx < 0 || cx >= GX;
@@ -904,9 +1183,19 @@ class Oyun extends Phaser.Scene {
         while (kalan > 0) {
           const ad = Math.min(2, kalan), nx = t.x + t.yon * ad, cx = Math.floor((nx + t.yon * TESTERE_R) / C);
           let engel = cx < 0 || cx >= GX, kapaga = false;
-          for (const oy of [-18, 0, 18]) { const hv = this.hucre(cx, Math.floor((t.y + oy - OY) / C)); if (hv !== BOS) engel = true; if (hv === KAPAK) kapaga = true; }
+          for (const oy of [-18, 0, 18]) {
+            const hv = this.hucre(cx, Math.floor((t.y + oy - OY) / C));
+            if (hv !== BOS) engel = true;
+            if (hv === KAPAK) kapaga = true;
+          }
           if (engel && kapaga) { t.durum = "bekle"; t.x = t.x0; break; }
-          if (engel) { t.durum = "bitti"; t.spr.setTint(0x777777); break; }
+          if (engel) {
+            t.durum = "bitti";
+            t.spr.setTint(0x777777);
+            this.vfx.dig(t.x, t.y);
+            this.cameras.main.shake(70, 0.003);
+            break;
+          }
           t.x = nx; kalan -= ad;
           this.daireVurus(t.x, t.y, TESTERE_R);
         }
@@ -915,7 +1204,6 @@ class Oyun extends Phaser.Scene {
       t.spr.setPosition(t.x, t.y).setRotation(t.aci);
       if (t.durum !== "bekle" && t.durum !== "bitti") this.daireVurus(t.x, t.y, TESTERE_R, t.mod === "firlat");
     }
-    // Sallanan toplar
     const g = this.zincirG;
     g.clear();
     for (const b of this.toplar) {
@@ -930,22 +1218,27 @@ class Oyun extends Phaser.Scene {
     }
   }
 
-  // Metal zincir: halkalar dönüşümlü yüzü/yan duran elipsler (sprite yerine çizim: zincir boyu bölüme göre değişiyor)
   zincirCiz(g, b) {
     const dx = b.x - b.px, dy = b.y - b.py, uz = Math.hypot(dx, dy), n = Math.max(2, Math.floor(uz / 13));
     const aa = Math.atan2(dy, dx), ca = Math.cos(aa), sa = Math.sin(aa);
-    const elips = (cx, cy, a, bb, pts = 16) => { const o = []; for (let k = 0; k <= pts; k++) { const th = (k / pts) * Math.PI * 2, ex = Math.cos(th) * a, ey = Math.sin(th) * bb; o.push({ x: cx + ex * ca - ey * sa, y: cy + ex * sa + ey * ca }); } return o; };
-    // birbirine geçmiş halkalar: dönüşümlü geniş (yüzü dönük) ve dar (yandan görünen) halka, sadece çerçeve
+    const elips = (cx, cy, a, bb, pts = 16) => {
+      const o = [];
+      for (let k = 0; k <= pts; k++) {
+        const th = (k / pts) * Math.PI * 2, ex = Math.cos(th) * a, ey = Math.sin(th) * bb;
+        o.push({ x: cx + ex * ca - ey * sa, y: cy + ex * sa + ey * ca });
+      }
+      return o;
+    };
     for (let i = 0; i < n; i++) {
       const f = (i + 0.5) / n, cx = b.px + dx * f * 0.96, cy = b.py + dy * f * 0.96;
       const yuz = i % 2 === 0, bb = yuz ? 5.2 : 2.2, a = 9;
       const p = elips(cx, cy, a, bb);
-      g.lineStyle(yuz ? 4.2 : 3.6, 0x1d2025, 1).strokePoints(p, true, true);
-      g.lineStyle(yuz ? 2.2 : 1.8, yuz ? 0xaab2ba : 0x7d858d, 1).strokePoints(p, true, true);
+      g.lineStyle(yuz ? 4.4 : 3.6, 0x2a1810, 1).strokePoints(p, true, true);
+      g.lineStyle(yuz ? 2.2 : 1.8, yuz ? 0xc2ccd6 : 0x87929d, 1).strokePoints(p, true, true);
     }
-    // tavan bağlantısı
-    g.fillStyle(0x3a3e44, 1).fillCircle(b.px, b.py, 8);
-    g.fillStyle(0xaab2ba, 1).fillCircle(b.px - 1.5, b.py - 1.5, 4.5);
+    g.fillStyle(0x2a1810, 1).fillCircle(b.px, b.py, 10);
+    g.fillStyle(0xd49b38, 1).fillCircle(b.px, b.py, 7.5);
+    g.fillStyle(0xffe894, 1).fillCircle(b.px - 1.5, b.py - 1.5, 3.5);
   }
 
   kalkabilir(r) {
@@ -954,29 +1247,24 @@ class Oyun extends Phaser.Scene {
     return true;
   }
 
-  // ---------- Rüzgar / taş heykel ----------
-  // Heykel sabit durduğu için yönü ve ağız noktası burada bir kez hesaplanır. Eskiden bunlar
-  // ve heykelin dokusu her karede yeniden ayarlanıyordu; artık doku sadece açılıp kapanınca değişir.
+  // ---------- Rüzgar / Tiki Taş Heykel ----------
   pervaneKur() {
     const fw = HEYKEL_EN, fh = HEYKEL_BOY;
-    const ax = fw * HEYKEL_AGIZ_X - 2, ay = fh * HEYKEL_AGIZ_Y - 6; // ağız deliğine ince ayar: 2 px geri, 6 px yukarı
+    const ax = fw * HEYKEL_AGIZ_X, ay = fh * HEYKEL_AGIZ_Y;
     this.pervaneler.forEach((p) => {
       p.dx = p.yon === "r" ? 1 : p.yon === "l" ? -1 : 0;
       p.dy = p.yon === "d" ? 1 : p.yon === "u" ? -1 : 0;
       p.cx = p.px;
-      if (p.dx) p.cy = p.py - fh / 2;                     // zemine oturur
-      else if (p.yon === "u") p.cy = p.py - fw / 2;       // zeminden yukarı üfler
-      else p.cy = p.py - KARE_PX + fw / 2;                // tavana asılı, aşağı üfler
-      p.yari = fh * 0.38;                                 // rüzgar bandının yarı genişliği (px)
-      p.on = fw / 2;                                      // ön kenara uzaklık (px)
-      // Ağız noktası: sağa bakan heykelde (ax, ay); diğer yönlerde aynı nokta döndürülür
+      if (p.dx) p.cy = p.py - fh / 2;
+      else if (p.yon === "u") p.cy = p.py - fw / 2;
+      else p.cy = p.py - KARE_PX + fw / 2;
+      p.yari = fh * 0.38;
+      p.on = fw / 2;
       if (p.yon === "r") { p.mx = p.cx + ax; p.my = p.cy + ay; }
       else if (p.yon === "l") { p.mx = p.cx - ax; p.my = p.cy + ay; }
       else if (p.yon === "u") { p.mx = p.cx + ay; p.my = p.cy - ax; }
       else { p.mx = p.cx - ay; p.my = p.cy + ax; }
 
-      // Heykel zeminin (derinlik 1) ve kapakların (1.5) önünde çizilir: duvara/toprağa taşan kısmı
-      // toprağın üstünde görünür, bu yüzden haritada heykel için kocaman oyuk açmak gerekmez.
       const spr = this.add.image(p.cx, p.cy, "pervane_kapali").setDisplaySize(fw, fh).setDepth(3);
       if (p.yon === "l") spr.setFlipX(true);
       if (p.yon === "u") spr.setAngle(-90);
@@ -994,10 +1282,11 @@ class Oyun extends Phaser.Scene {
     if (this.durum !== "oyun") return;
     p.acik = !p.acik;
     p.spr.setTexture(p.acik ? "pervane_acik" : "pervane_kapali").setDisplaySize(HEYKEL_EN, HEYKEL_BOY);
+    this.tweens.add({ targets: p.spr, displayWidth: HEYKEL_EN * 1.1, displayHeight: HEYKEL_BOY * 0.94, yoyo: true, duration: 95 });
+    Vfx.Sfx.click(sesDurumu() < 2);
     this.ruzgarKur();
   }
 
-  // Açık pervanelerin rüzgar bölgesini çıkarır (kayaya/toprağa/kapağa çarpan ışın durur; kum rüzgarı durdurmaz)
   ruzgarKur() {
     this.ruzgarYon.fill(0);
     const kod = { r: 1, l: 2, u: 3, d: 4 };
@@ -1022,16 +1311,13 @@ class Oyun extends Phaser.Scene {
     }
   }
 
-  // Taş heykel üfleme sesi: en az bir heykel açıkken döngüde çalar, hepsi kapanınca (ya da oyun
-  // bitince) yumuşakça kısılıp durur. Birden çok heykel açık olsa da tek ses çalar; üst üste
-  // binen aynı ses hem gürültü yapar hem boşuna işlemci harcar.
   ruzgarSesiAyarla(acik) {
     if (acik) {
       if (this.ruzgarSes || sesDurumu() === 2 || !this.cache.audio.exists("ses_ruzgar")) return;
       try {
         const s = this.sound.add("ses_ruzgar", { loop: true, volume: 0 });
         s.play();
-        this.tweens.add({ targets: s, volume: 0.45, duration: 300 }); // ani başlamasın, hafifçe açılsın
+        this.tweens.add({ targets: s, volume: 0.45, duration: 300 });
         this.ruzgarSes = s;
       } catch (e) { this.ruzgarSes = null; }
     } else if (this.ruzgarSes) {
@@ -1046,9 +1332,6 @@ class Oyun extends Phaser.Scene {
     this.ruzgarSay++;
     const aktif = this.pervaneler.some((p) => p.acik);
     this.ruzgarSesiAyarla(aktif && this.durum === "oyun");
-    // Rüzgar bölgesi (önündeki engellere göre kısalan ışınlar) her 8 karede bir yeniden hesaplanır;
-    // kum yavaş değiştiği için bu yeterli. Bölümde hareketli kaya varsa her karede: kaya hızlı
-    // kayıp rüzgarı kesebiliyor.
     if (aktif && this.ruzgarSay % (this.kayalar.length ? 1 : 8) === 0) this.ruzgarKur();
     const g = this.ruzgarCizim;
     g.clear();
@@ -1056,12 +1339,11 @@ class Oyun extends Phaser.Scene {
 
     for (const p of this.pervaneler) {
       if (!p.acik) continue;
-      const dx = p.dx, dy = p.dy, mx = p.mx, my = p.my; // rüzgar heykelin ağız deliğinden çıkar
-      const nx = dy ? 1 : 0, ny = dx ? 1 : 0; // yana doğru birim vektör
+      const dx = p.dx, dy = p.dy, mx = p.mx, my = p.my;
+      const nx = dy ? 1 : 0, ny = dx ? 1 : 0;
 
       const maxUz = Math.max(...p.menzil, 0);
       if (maxUz > p.on + 20) {
-        // 1. Dolgun, yumuşak, yarı saydam rüzgar hüzmesi (volumetric wind beam)
         const uLen = maxUz - p.on;
         const w0 = 10, w1 = p.yari * 0.85;
         const cone = [
@@ -1070,59 +1352,46 @@ class Oyun extends Phaser.Scene {
           { x: mx + dx * uLen + nx * w1, y: my + dy * uLen + ny * w1 },
           { x: mx + nx * w0, y: my + ny * w0 }
         ];
-        g.fillStyle(0xdff4ff, 0.08).fillPoints(cone);
+        g.fillStyle(0x7ff5ff, 0.10).fillPoints(cone);
 
-        // İç parlak çekirdek hüzmesi
         const inner = [
           { x: mx - nx * (w0 * 0.5), y: my - ny * (w0 * 0.5) },
           { x: mx + dx * uLen - nx * (w1 * 0.45), y: my + dy * uLen - ny * (w1 * 0.45) },
           { x: mx + dx * uLen + nx * (w1 * 0.45), y: my + dy * uLen + ny * (w1 * 0.45) },
           { x: mx + nx * (w0 * 0.5), y: my + ny * (w0 * 0.5) }
         ];
-        g.fillStyle(0xffffff, 0.06).fillPoints(inner);
+        g.fillStyle(0xffffff, 0.08).fillPoints(inner);
 
-        // 2. Ağız çıkışındaki basınç halkaları (pulsing shockwaves)
         for (let h = 0; h < 2; h++) {
-          const ph = ((zaman / 360 + h * 0.5) % 1);
-          const rRad = 4 + ph * 12;
-          const rAlfa = (1 - ph) * 0.45;
-          g.lineStyle(2.0, 0xffffff, rAlfa);
-          g.strokeCircle(mx + dx * ph * 16, my + dy * ph * 16, rRad);
+          const ph = ((zaman / 340 + h * 0.5) % 1);
+          g.lineStyle(2.2, 0xa8faff, (1 - ph) * 0.55);
+          g.strokeCircle(mx + dx * ph * 18, my + dy * ph * 18, 4 + ph * 13);
         }
       }
 
-      // 3. Çok katmanlı blurlu hareket iplikleri (motion blur streaks)
       for (const s of p.isin) {
         s.t += dt * s.v;
         if (s.t > 1) { s.t = 0; s.a = Math.random() * 2 - 1; s.v = 0.6 + Math.random() * 0.8; }
         const bi = Math.round((s.a + 1) / 2 * (p.menzil.length - 1));
         const uz = p.menzil[bi] || 0;
         if (uz < p.on + 20) continue;
-        const bas = s.t * (uz - p.on), alfa = Math.sin(Math.PI * s.t) * 0.42;
+        const bas = s.t * (uz - p.on), alfa = Math.sin(Math.PI * s.t) * 0.46;
         const pts = [];
         for (let j = 0; j <= 7; j++) {
           const d = bas - 68 * j / 7;
           if (d < 0) continue;
-          // Hafif dalgalı ve girdaplı akış
           const yan = s.a * (p.yari * (0.35 + 0.65 * (d / Math.max(1, uz - p.on)))) + Math.sin(d * 0.06 + s.t * 12) * 4.2;
           pts.push({ x: mx + dx * d + nx * yan, y: my + dy * d + ny * yan });
         }
         if (pts.length < 2) continue;
-
-        // Dış yumuşak motion blur sisi
-        g.lineStyle(6.5, 0xc5edff, alfa * 0.28).strokePoints(pts);
-        // Orta dolgun rüzgar çizgisi
-        g.lineStyle(3.0, 0xe0f5ff, alfa * 0.65).strokePoints(pts);
-        // İç parlak çekirdek
-        g.lineStyle(1.4, 0xffffff, Math.min(1, alfa * 1.35)).strokePoints(pts);
+        g.lineStyle(6.5, 0x8ef5ff, alfa * 0.30).strokePoints(pts);
+        g.lineStyle(3.0, 0xd8fbff, alfa * 0.72).strokePoints(pts);
+        g.lineStyle(1.4, 0xffffff, Math.min(1, alfa * 1.4)).strokePoints(pts);
       }
     }
   }
 
-  // Hücredeki rüzgar yönü (ızgara dışı = rüzgar yok)
   ruzgarAt(x, y) { return x < 0 || x >= GX || y < 0 || y >= GY ? 0 : this.ruzgarYon[y * GX + x]; }
-
-  // Varlığın merkezindeki rüzgar: 0 yok, 1 sağ, 2 sol, 3 yukarı, 4 aşağı
   ruzgarKuvvet(e) {
     const cx = Math.floor(e.x / C), cy = Math.floor((e.y - e.h / 2 - OY) / C);
     if (cx < 0 || cx >= GX || cy < 0 || cy >= GY) return 0;
@@ -1139,7 +1408,6 @@ class Oyun extends Phaser.Scene {
     }
   }
 
-  // Yürüyen / düşen varlıklar (Reis, yengeç, ahtapot) için rüzgar etkisi
   ruzgarUygula(e, dt) {
     const k = this.ruzgarKuvvet(e);
     if (!k) return 0;
@@ -1149,29 +1417,44 @@ class Oyun extends Phaser.Scene {
     return k;
   }
 
-  // Her kapak kümesine tahta görseli (9 parça: çerçeve korunur, orta uzar)
+  // ---------- Kapak ----------
   kapakKur() {
     this.kapaklar = [];
     const gor = new Uint8Array(GX * GY), src = this.textures.get("kapak_tahta").getSourceImage();
-    const SW = src.width, SH = src.height, SB = 19; // kaynak çerçeve kalınlığı
+    const SW = src.width, SH = src.height, SB = Math.round(SH * 0.22);
     for (let i = 0; i < GX * GY; i++) {
       if (this.g[i] !== KAPAK || gor[i]) continue;
-      let x0 = 1e9, y0 = 1e9, x1 = -1, y1 = -1; const yig = [i]; gor[i] = 1;
+      let x0 = 1e9, y0 = 1e9, x1 = -1, y1 = -1;
+      const yig = [i]; gor[i] = 1;
       while (yig.length) {
         const j = yig.pop(), x = j % GX, y = (j / GX) | 0;
         x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y);
-        for (const n of [x > 0 ? j - 1 : -1, x < GX - 1 ? j + 1 : -1, j - GX, j + GX]) if (n >= 0 && n < GX * GY && !gor[n] && this.g[n] === KAPAK) { gor[n] = 1; yig.push(n); }
+        for (const n of [x > 0 ? j - 1 : -1, x < GX - 1 ? j + 1 : -1, j - GX, j + GX]) {
+          if (n >= 0 && n < GX * GY && !gor[n] && this.g[n] === KAPAK) { gor[n] = 1; yig.push(n); }
+        }
       }
-      const w = (x1 - x0 + 1) * C, h = (y1 - y0 + 1) * C, b = Math.max(3, Math.round(SB * h / SH));
+      const w = (x1 - x0 + 1) * C, h = (y1 - y0 + 1) * C;
+      const dikey = h > w;
+      let kSrc = src, sw = SW, sh = SH;
+      if (dikey) {
+        const rot = document.createElement("canvas");
+        rot.width = SH; rot.height = SW;
+        const rcx = rot.getContext("2d");
+        rcx.translate(SH / 2, SW / 2);
+        rcx.rotate(Math.PI / 2);
+        rcx.drawImage(src, -SW / 2, -SH / 2);
+        kSrc = rot; sw = SH; sh = SW;
+      }
+      const b = Math.max(4, Math.round(SB * Math.min(w, h) / Math.min(sw, sh)));
       const key = this.geciciDoku("kapak" + Date.now() + "_" + i), cv = this.textures.createCanvas(key, w, h), cx = cv.context;
-      const p = (sx, sy, sw, sh, dx, dy, dw, dh) => cx.drawImage(src, sx, sy, sw, sh, dx, dy, dw, dh);
-      p(0, 0, SB, SB, 0, 0, b, b); p(SW - SB, 0, SB, SB, w - b, 0, b, b);
-      p(0, SH - SB, SB, SB, 0, h - b, b, b); p(SW - SB, SH - SB, SB, SB, w - b, h - b, b, b);
-      p(SB, 0, SW - 2 * SB, SB, b, 0, w - 2 * b, b); p(SB, SH - SB, SW - 2 * SB, SB, b, h - b, w - 2 * b, b);
-      p(0, SB, SB, SH - 2 * SB, 0, b, b, h - 2 * b); p(SW - SB, SB, SB, SH - 2 * SB, w - b, b, b, h - 2 * b);
-      p(SB, SB, SW - 2 * SB, SH - 2 * SB, b, b, w - 2 * b, h - 2 * b);
+      const p = (sx, sy, ssw, ssh, dx, dy, dw, dh) => cx.drawImage(kSrc, sx, sy, ssw, ssh, dx, dy, dw, dh);
+      p(0, 0, SB, SB, 0, 0, b, b); p(sw - SB, 0, SB, SB, w - b, 0, b, b);
+      p(0, sh - SB, SB, SB, 0, h - b, b, b); p(sw - SB, sh - SB, SB, SB, w - b, h - b, b, b);
+      p(SB, 0, sw - 2 * SB, SB, b, 0, w - 2 * b, b); p(SB, sh - SB, sw - 2 * SB, SB, b, h - b, w - 2 * b, b);
+      p(0, SB, SB, sh - 2 * SB, 0, b, b, h - 2 * b); p(sw - SB, SB, SB, sh - 2 * SB, w - b, b, b, h - 2 * b);
+      p(SB, SB, sw - 2 * SB, sh - 2 * SB, b, b, w - 2 * b, h - 2 * b);
       cv.refresh();
-      this.kapaklar.push({ i, spr: this.add.image(x0 * C, OY + y0 * C, key).setOrigin(0).setDepth(1.5) });
+      this.kapaklar.push({ i, x0: x0 * C, y0: OY + y0 * C, w, h, spr: this.add.image(x0 * C, OY + y0 * C, key).setOrigin(0).setDepth(1.5) });
     }
   }
 
@@ -1187,27 +1470,29 @@ class Oyun extends Phaser.Scene {
       yigin.push([x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]);
     }
     if (n) {
-      // açılan kapağın sprite'ı ve dokusu hemen silinir (bellekte boşuna durmasın)
       this.kapaklar = this.kapaklar.filter((k) => {
         if (this.g[k.i] === KAPAK) return true;
+        this.vfx.hatchBreak(k.x0, k.y0 + k.h / 2, k.w);
         const key = k.spr.texture.key;
         k.spr.destroy();
         if (this.textures.exists(key)) this.textures.remove(key);
         return false;
       });
-      this.kapakDegisti = true; this.cameras.main.shake(120, 0.004); this.ses("ses_kapak", { volume: 0.8 }); }
+      this.kapakDegisti = true;
+      this.cameras.main.shake(125, 0.0045);
+      Vfx.vibrate(18);
+      this.ses("ses_kapak", { volume: 0.85 });
+    }
   }
 
-  // ---------- Izgara yardımcıları ----------
+  // ---------- Izgara Yardımcıları ----------
   hucre(x, y) {
     if (x < 0 || x >= GX) return KAYA;
-    if (y < 0) return BOS;
-    if (y >= GY) return BOS; // haritanın altı açık: oradan düşen ölür (çukur bölümleri)
+    if (y < 0 || y >= GY) return BOS;
     return this.g[y * GX + x];
   }
   katiMi(x, y) { return this.hucre(x, y) !== BOS; }
 
-  // İki varlık (düşman ve Reis) arasında, düşmanın gövde yüksekliği boyunca katı bir hücre var mı?
   aradaDuvarVarMi(d, r) {
     const y0 = Math.floor((d.y - d.h - OY) / C);
     const y1 = Math.floor((d.y - 1 - OY) / C);
@@ -1217,9 +1502,6 @@ class Oyun extends Phaser.Scene {
     return false;
   }
 
-  // Değişen hücreyi ve komşularını yeniden çizilecek olarak işaretle.
-  // Komşular da işaretlenir; çünkü bir hücrenin parlak üst kenarı / gölgeli alt kenarı komşusunun
-  // dolu ya da boş olmasına bağlı. Sadece hücrenin kendisini çizseydik eski gölgeler ekranda kalırdı.
   kirlet(i) {
     const k = this.kirli;
     k[i] = 1;
@@ -1248,15 +1530,10 @@ class Oyun extends Phaser.Scene {
     return false;
   }
 
-  // Küçük inişlerde (yamaç basamakları) düşmeye geçmeden yere yapışır. Yoksa yamaçtan inerken
-  // her 6 px'lik basamakta bir kare "havada" sayılıp düşme pozu ve sesi tetikleniyordu.
   zemineYapis(e, maxPx) {
     if (this.zeminVar(e)) return true;
     const y0 = e.y;
-    for (let d = 1; d <= maxPx; d++) {
-      e.y = y0 + d;
-      if (this.zeminVar(e)) return true;
-    }
+    for (let d = 1; d <= maxPx; d++) { e.y = y0 + d; if (this.zeminVar(e)) return true; }
     e.y = y0;
     return false;
   }
@@ -1274,7 +1551,6 @@ class Oyun extends Phaser.Scene {
     if (e.y > ALT + 200) e.y = ALT + 200;
   }
 
-  // Yatay hareket. kazar=true ise kum ve toprağı kazar.
   yatay(e, dx, kazar) {
     const yon = Math.sign(dx);
     let kalan = Math.abs(dx);
@@ -1291,8 +1567,6 @@ class Oyun extends Phaser.Scene {
         else { engelSatir = Math.max(engelSatir, y); engelUst = Math.min(engelUst, y); }
       }
       if (engelSatir >= 0) {
-        // Basamak: sadece ayak hizasındaki en alt 2 hücre engelse karakter üstüne çıkar.
-        // Böylece kum yamacına takılmadan tırmanır ama gerçek duvar (daha yüksek engel) onu durdurur.
         if (!(e.tip && e.tip.ucar) && engelSatir >= b.y1 - 1 && engelSatir <= b.y1 && engelUst >= b.y1 - 1) {
           const tir = b.y1 - engelSatir + 1;
           let bos = true;
@@ -1311,22 +1585,18 @@ class Oyun extends Phaser.Scene {
     return { durdu: false, kazdi, tur };
   }
 
-  // ---------- Kum fiziği ----------
-  // Klasik "düşen kum" hücre otomatı: alttan yukarı taranır ki bir tane aynı karede iki kez düşmesin.
-  // Tarama yönü her karede sağ/sol değişir; tek yönde tarasaydık kum hep bir tarafa yığılırdı.
-  // Reis'in gövdesi "engel" sayılır: kum karakterin içine akmaz, üstüne birikir.
+  // ---------- Kum Fiziği ----------
   kumAdim() {
     const g = this.g, si = this.srcI, eng = this.engel;
     eng.fill(0);
     if (!this.reis.olu) {
       const b = this.govde(this.reis);
-      for (let y = Math.max(0, b.y0); y <= Math.min(GY - 1, b.y1); y++)
+      for (let y = Math.max(0, b.y0); y <= Math.min(GY - 1, b.y1); y++) {
         for (let x = Math.max(0, b.x0); x <= Math.min(GX - 1, b.x1); x++) eng[y * GX + x] = 1;
+      }
     }
     const sagdan = (this.kare & 1) === 1;
     let hareket = 0;
-    // Haritanın altı açık (oyun dışı boşluk): en alt satıra gelen kum dışarı düşüp kaybolur.
-    // Yoksa dipsiz çukura dökülen kum en alt satırda birikip çukuru dolduruyordu.
     for (let x = 0, i = (GY - 1) * GX; x < GX; x++, i++) {
       if (g[i] === KUM) { g[i] = BOS; this.kirlet(i); hareket++; }
     }
@@ -1335,16 +1605,12 @@ class Oyun extends Phaser.Scene {
         const x = sagdan ? GX - 1 - k : k;
         const i = y * GX + x;
         if (g[i] !== KUM) continue;
-        if (this.ruzgarYon[i] === 3) continue; // yukarı üfleyen rüzgarda kum havada asılı kalır
+        if (this.ruzgarYon[i] === 3) continue;
         const a = i + GX;
         let hedef = -1;
-        // Kum doğrudan düşer ve tepe oluşturacak şekilde yana kayar
         if (g[a] === BOS && !eng[a]) {
           hedef = a;
         } else {
-          // Önce rastgele bir yana, olmazsa öbür yana kayar. Yön rastgele; hep aynı yöne kaysa tepeler
-          // yamuk birikir. (Eskiden burada her tane için [ilk, -ilk] dizisi üretiliyordu; bu döngü her
-          // karede binlerce kez döndüğü için çöp toplayıcıyı yoruyordu, iki adımlı döngüye çevrildi.)
           let s = Math.random() < 0.5 ? -1 : 1;
           for (let deneme = 0; deneme < 2; deneme++, s = -s) {
             const nx = x + s;
@@ -1360,13 +1626,10 @@ class Oyun extends Phaser.Scene {
           this.kirlet(i); this.kirlet(hedef);
           hareket++;
         } else if (si[i] !== i && ++this.durgun[i] > 10) {
-          // Düşen tane dokusunu yanında taşır (si), yoksa akarken kum deseni kayıp titrerdi.
-          // Durulunca dokuyu kendi yerinden alır: yan yana taneler arasında dikiş/kare izi kalmaz.
           si[i] = i; this.kirlet(i);
         }
       }
     }
-    // Rüzgar kum tanelerini savurur
     for (const p of this.pervaneler) {
       if (!p.acik) continue;
       const lst = p.hucre, st = p.adim;
@@ -1384,7 +1647,6 @@ class Oyun extends Phaser.Scene {
         }
       }
     }
-    // Kum akış sesi: yeterince kum aktığında (kapak açılınca, göçünce) çalar
     this.kumSayac = (this.kumSayac || 0) * 0.93 + hareket;
     const simdi = this.time.now;
     if (this.durum === "oyun" && this.kare > 60 && this.kumSayac > 40 && simdi - (this.sonKumSes || 0) > 1300) {
@@ -1393,15 +1655,12 @@ class Oyun extends Phaser.Scene {
     }
   }
 
-  // Sadece değişen hücreleri yeniden çizer.
-  // 3D görünüm: ışık üstten gelir. Havaya bakan üst kenar parlar, alt kenar gölgelenir,
-  // her kum tanesinin kendi tonu var, mağara köşeleri karanlık (ortam gölgesi).
   kumCiz() {
     if (!this.cizimGerek) return;
     this.cizimGerek = false;
     const g = this.g, si = this.srcI, mg = this.magara, kir = this.kirli, px = this.piksel, src = this.src;
     const magaraSrc = src.magara;
-    const UST = [1.32, 1.2, 1.08], ALTG = [0.88, 0.72, 0.55];
+    const UST = [1.34, 1.20, 1.08], ALTG = [0.85, 0.68, 0.50];
     const bosMu = (x, y) => x >= 0 && x < GX && y >= 0 && y < GY && g[y * GX + x] === BOS;
     const doluMu = (x, y) => x < 0 || x >= GX || y >= GY || (y >= 0 && g[y * GX + x] !== BOS);
     for (let i = 0; i < GX * GY; i++) {
@@ -1412,19 +1671,15 @@ class Oyun extends Phaser.Scene {
       const tip = g[i];
       if (tip === BOS) {
         if (mg[i]) {
-          // çevredeki dolu hücre sayısı kadar karart
           let n = 0;
           for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) if ((dx || dy) && doluMu(cx + dx, cy + dy)) n++;
-          const f = 1 - n * 0.075;
+          const f = 1 - n * 0.08;
           for (let yy = 0; yy < C; yy++) { const o = hedef0 + yy * W; for (let xx = 0; xx < C; xx++) px[o + xx] = carp(magaraSrc[o + xx], f); }
         } else {
           for (let yy = 0; yy < C; yy++) { const o = hedef0 + yy * W; for (let xx = 0; xx < C; xx++) px[o + xx] = 0; }
         }
         continue;
       }
-      // Kaya bloğu ve kapak kendi sprite'larıyla çizilir; zemine onların ARKASINDA ne varsa o çizilir.
-      // Mağaradaysa mağara dokusu, açıktaysa saydam (gökyüzü görünür). Eskiden hep saydam bırakılıyordu;
-      // mağaradaki kayanın yuvarlak köşelerinden gökyüzü sızıyordu. Kaya kalkınca da aynı arka plan kalır.
       if (tip === TAS || tip === KAPAK) {
         for (let yy = 0; yy < C; yy++) { const o = hedef0 + yy * W; for (let xx = 0; xx < C; xx++) px[o + xx] = mg[i] ? magaraSrc[o + xx] : 0; }
         continue;
@@ -1435,8 +1690,7 @@ class Oyun extends Phaser.Scene {
       const ust = bosMu(cx, cy - 1) || cy === 0, alt = bosMu(cx, cy + 1);
       const sol = bosMu(cx - 1, cy), sag = bosMu(cx + 1, cy);
 
-      // Tepe / yamaç rampa tespiti (basamak piksellerini görseldeki gibi pürüzsüz düz rampa çizgisine çevirir)
-      let rampaTipi = 0; // 0: normal, 1: sola inen yamaç, 2: sağa inen yamaç, 3: tepe zirvesi
+      let rampaTipi = 0;
       if (tip === KUM && ust) {
         if (sol && sag) rampaTipi = 3;
         else if (sol && !sag) rampaTipi = 1;
@@ -1454,19 +1708,12 @@ class Oyun extends Phaser.Scene {
             if (rampaTipi === 1) cutoff = C - 1 - xx;
             else if (rampaTipi === 2) cutoff = xx;
             else if (rampaTipi === 3) cutoff = xx < 3 ? 2 - xx : xx - 3;
-
-            if (yy < cutoff) {
-              px[o + xx] = mg[i] ? magaraSrc[o + xx] : 0;
-              continue;
-            } else if (yy === cutoff) {
-              px[o + xx] = carp(dz[ko + xx], 1.45);
-              continue;
-            }
+            if (yy < cutoff) { px[o + xx] = mg[i] ? magaraSrc[o + xx] : 0; continue; }
+            else if (yy === cutoff) { px[o + xx] = carp(dz[ko + xx], 1.44); continue; }
           }
-
           let f = fy;
-          if (sol && xx < 2) f *= xx === 0 ? 1.14 : 1.06;
-          if (sag && xx >= C - 2) f *= xx === C - 1 ? 0.7 : 0.84;
+          if (sol && xx < 2) f *= xx === 0 ? 1.15 : 1.06;
+          if (sag && xx >= C - 2) f *= xx === C - 1 ? 0.68 : 0.84;
           px[o + xx] = f === 1 ? dz[ko + xx] : carp(dz[ko + xx], f);
         }
       }
@@ -1479,9 +1726,11 @@ class Oyun extends Phaser.Scene {
   pompala() {
     if (this.durum !== "oyun" || this.reis.olu) return;
     const r = this.reis;
-    if (r.egik && this.kalkabilir(r)) r.egik = false; // pompalamak için ayağa kalkar
+    if (r.egik && this.kalkabilir(r)) r.egik = false;
     r.pompa = 0.35;
-    this.ses("ses_pompa", { volume: 0.7 });
+    r.squashX = 1.09;
+    r.squashY = 0.92;
+    this.ses("ses_pompa", { volume: 0.75 });
     let hedef = null, en = 1e9;
     for (const d of this.dusmanlar) {
       if (d.olu) continue;
@@ -1492,9 +1741,15 @@ class Oyun extends Phaser.Scene {
     }
     this.pompaHedef = hedef;
     if (!hedef) return;
-    hedef.sisme++;
+    // Ispanak Turbo aktifken her pompa vuruşu 2 kademe şişirir!
+    const guc = this.ispanakKalan > 0 ? 2 : 1;
+    hedef.sisme += guc;
     hedef.sonPompa = this.time.now;
-    if (hedef.sisme < 4) this.ses("ses_sisme", { volume: 0.8, detune: (hedef.sisme - 1) * 250 });
+    Vfx.vibrate(12);
+    if (hedef.sisme < 4) {
+      this.ses("ses_sisme", { volume: 0.85, detune: (hedef.sisme - 1) * 250 });
+      this.tweens.add({ targets: hedef.spr, scaleX: DUSMAN_OLCEK * 1.18, scaleY: DUSMAN_OLCEK * 0.88, yoyo: true, duration: 90 });
+    }
     if (hedef.sisme >= 4) this.patlat(hedef, 200);
   }
 
@@ -1505,35 +1760,57 @@ class Oyun extends Phaser.Scene {
     return true;
   }
 
-  patlat(d, puan) {
+  patlat(d, tabanPuan) {
     d.olu = true;
-    this.ses(d.tip.ad === "octo" ? "ses_ahtapot_pop" : "ses_yengec_pop", { volume: 0.9 });
-    // patlama, şişmiş gövdenin ortasında olsun (yarım karakter boyu yukarıda)
-    d.spr.setTexture(d.tip.ad + "_pop0").setOrigin(0.5, 0.5).setY(d.tip.ucar ? d.y - d.h / 2 : d.y - (d.tip.ad === "octo" ? 58 : 70));
-    this.tweens.add({ targets: d.spr, alpha: 0, scale: DUSMAN_OLCEK * 1.3, duration: 600, delay: 150, onComplete: () => d.spr.destroy() });
-    if (this.popParcacik) {
-      const renk = d.tip.ad === "crab" ? 0xee5253 : d.tip.ad === "octo" ? 0x9b59b6 : 0x0abde3;
-      this.popParcacik.setParticleTint(renk);
-      this.popParcacik.emitParticleAt(d.x, d.tip.ucar ? d.y - d.h / 2 : d.y - 35, 20);
+    this.hitStop = 0.032; // Kısa taktiksel çarpma duraklaması
+    this.ses(d.tip.ad === "octo" ? "ses_ahtapot_pop" : "ses_yengec_pop", { volume: 0.92 });
+
+    const py = d.tip.ucar ? d.y - d.h / 2 : d.y - (d.tip.ad === "octo" ? 56 : 64);
+    d.spr.setTexture(d.tip.ad + "_pop0").setOrigin(0.5, 0.5).setY(py).setScale(DUSMAN_OLCEK * 0.85);
+    this.tweens.add({ targets: d.spr, alpha: 0, scale: DUSMAN_OLCEK * 1.38, duration: 560, delay: 110, ease: "Cubic.Out", onComplete: () => d.spr.destroy() });
+
+    this.vfx.enemyPop(this, d.x, py, d.tip.renk);
+
+    // Kombo zinciri hesabı
+    const simdi = performance.now();
+    if (simdi - this.sonOlumZaman <= KOMBO_PENCERE) this.combo++;
+    else this.combo = 1;
+    this.sonOlumZaman = simdi;
+    if (this.combo > this.maxCombo) this.maxCombo = this.combo;
+
+    const ispanakCarpan = this.ispanakKalan > 0 ? 2 : 1;
+    const komboEk = this.combo >= 2 ? (this.combo - 1) * 100 : 0;
+    const toplamPuan = (tabanPuan + komboEk) * ispanakCarpan;
+
+    this.puanEkle(toplamPuan, d.x, d.y - d.h);
+    if (this.combo >= 2) {
+      Vfx.Sfx.combo(sesDurumu() < 2, this.combo);
+      this.vfx.callout(this, Math.max(120, Math.min(W - 120, d.x)), py - 58, `${this.combo}x ${metin("combo")}`, "#ffea61", 40);
     }
-    this.puanEkle(puan, d.x, d.y - d.h);
-    this.cameras.main.shake(100, 0.005);
+    this.cameras.main.shake(115, 0.006);
   }
 
   puanEkle(p, x, y) {
     this.skor += p;
     this.skorYazi.setText(this.skorMetni());
-    const t = this.add.text(x, y, "+" + p, { ...YAZI, fontSize: "38px", color: "#ffe066", strokeThickness: 7 }).setOrigin(0.5).setDepth(15);
-    this.tweens.add({ targets: t, y: y - 70, alpha: 0, duration: 900, onComplete: () => t.destroy() });
+    this.tweens.add({ targets: this.skorYazi, scaleX: 1.15, scaleY: 1.15, yoyo: true, duration: 110 });
+    this.vfx.callout(this, Math.max(64, Math.min(W - 64, x)), y, "+" + p, "#ffe466", 34);
   }
 
-  // ---------- Döngü ----------
+  // ---------- Ana Döngü ----------
   update(zaman) {
-    // dt en fazla 0,05 sn: telefon bir an takılırsa (bildirim, arka plan) karakterler duvarın
-    // içinden geçecek kadar büyük bir adım atmasın.
     const simdi = performance.now();
-    const dt = Math.min(this.sonZaman ? (simdi - this.sonZaman) / 1000 : 0.016, 0.05);
+    const rawDt = Math.min(this.sonZaman ? (simdi - this.sonZaman) / 1000 : 0.016, 0.05);
     this.sonZaman = simdi;
+
+    this.backdrop.update(rawDt, zaman);
+
+    if (this.hitStop > 0) {
+      this.hitStop -= rawDt;
+      return;
+    }
+
+    const dt = rawDt;
     this.kare++;
     this.kumAdim();
     this.ruzgarGuncelle(dt, zaman);
@@ -1542,6 +1819,7 @@ class Oyun extends Phaser.Scene {
       this.reisGuncelle(dt, zaman);
       this.dusmanGuncelle(dt, zaman);
       this.tehlikeGuncelle(dt, zaman);
+      this.hazineGuncelle(dt, zaman);
       this.kontrolEt();
     } else if (this.durum === "olum") {
       this.reisGuncelle(dt, zaman);
@@ -1550,22 +1828,22 @@ class Oyun extends Phaser.Scene {
     this.kapakVurgu(zaman);
   }
 
-  // Kapak kenarları: çizgiler sadece kapak değişince yeniden çizilir; yanıp sönme sadece alpha ile
-  // yapılır. Her karede yeniden çizmek yerine bu yol çok daha ucuz.
   kapakVurgu(zaman) {
     const g = this.kapakCizim;
-    g.setAlpha(0.5 + 0.4 * Math.sin(zaman / 250));
+    g.setAlpha(0.48 + 0.44 * Math.sin(zaman / 240));
     if (!this.kapakDegisti) return;
     this.kapakDegisti = false;
     g.clear();
-    g.lineStyle(4, 0xffe066, 1);
-    for (let y = 0; y < GY; y++) for (let x = 0; x < GX; x++) {
-      if (this.g[y * GX + x] !== KAPAK) continue;
-      const px = x * C, py = OY + y * C;
-      if (this.hucre(x, y - 1) !== KAPAK) g.lineBetween(px, py, px + C, py);
-      if (this.hucre(x, y + 1) !== KAPAK) g.lineBetween(px, py + C, px + C, py + C);
-      if (this.hucre(x - 1, y) !== KAPAK) g.lineBetween(px, py, px, py + C);
-      if (this.hucre(x + 1, y) !== KAPAK) g.lineBetween(px + C, py, px + C, py + C);
+    g.lineStyle(4, 0xffe46b, 1);
+    for (let y = 0; y < GY; y++) {
+      for (let x = 0; x < GX; x++) {
+        if (this.g[y * GX + x] !== KAPAK) continue;
+        const px = x * C, py = OY + y * C;
+        if (this.hucre(x, y - 1) !== KAPAK) g.lineBetween(px, py, px + C, py);
+        if (this.hucre(x, y + 1) !== KAPAK) g.lineBetween(px, py + C, px + C, py + C);
+        if (this.hucre(x - 1, y) !== KAPAK) g.lineBetween(px, py, px, py + C);
+        if (this.hucre(x + 1, y) !== KAPAK) g.lineBetween(px + C, py, px + C, py + C);
+      }
     }
   }
 
@@ -1578,22 +1856,36 @@ class Oyun extends Phaser.Scene {
       r.spr.setTexture(this.kareler.reis_fall[Math.floor(r.kare) % 4]).setScale(REIS_OLCEK * 1.1).setPosition(r.x, r.y);
       return;
     }
+
+    // Esnek squash & stretch geri toparlanması
+    r.squashX += (1 - r.squashX) * Math.min(1, dt * 14);
+    r.squashY += (1 - r.squashY) * Math.min(1, dt * 14);
+
+    const oncekiYerde = r.yerde;
     r.h = r.egik ? REIS_EGIK_BOY : REIS_BOY;
-    if (this.egilBtn) { const k = r.egik ? "btn_kalk" : "btn_egil"; if (this.egilBtn.texture.key !== k) this.egilBtn.setTexture(k); }
+    if (this.egilBtn) {
+      const k = r.egik ? "btn_kalk" : "btn_egil";
+      if (this.egilBtn.texture.key !== k) this.egilBtn.setTexture(k);
+    }
+
     if (r.vy < 0) {
-      // zıplama: yukarı çıkış (tavana çarparsa yukari() hızı sıfırlar)
-      r.yerde = false; r.ziplaGecen = (r.ziplaGecen || 0) + dt;
+      r.yerde = false;
+      r.ziplaGecen = (r.ziplaGecen || 0) + dt;
       this.yukari(r, -r.vy * dt);
       if (r.vy < 0) r.vy = Math.min(0, r.vy + YERCEKIMI * dt);
     } else {
-      // yerde yürürken 2 kum tanesine kadar inişlerde düşme yok, yamaçtan normal iner
       if (r.yerde && !r.zipliyor && r.vy === 0) this.zemineYapis(r, 2 * C);
       this.yercekimi(r, dt);
     }
 
-    // Düşme sesi (bağırma): sadece yürürken bir yerden düşünce çalar. Zıplamanın inişinde bağırmaz;
-    // çünkü zıplama oyuncunun isteğiyle yapılan bir hareket, düşme ise kazara. Yere değince biter,
-    // iniş sesi çalar. (rüzgar bunun ardından uygulanır)
+    // Coyote-time & Zıplama tamponu
+    if (r.yerde) r.coyote = COYOTE_SURE;
+    else r.coyote = Math.max(0, (r.coyote || 0) - dt);
+    if (r.ziplaTampon > 0) {
+      r.ziplaTampon = Math.max(0, r.ziplaTampon - dt);
+      if (r.yerde) this.ziplaDene();
+    }
+
     if (!r.yerde) {
       if (r.zipliyor) r.ziplaGecen = (r.ziplaGecen || 0) + (r.vy < 0 ? 0 : dt);
       else r.havada = (r.havada || 0) + dt;
@@ -1601,76 +1893,87 @@ class Oyun extends Phaser.Scene {
         try { if (sesDurumu() === 2) throw 0; this.dusmeSes = this.sound.add("ses_dusme", { volume: 0.6 }); this.dusmeSes.play(); } catch (e) { this.dusmeSes = null; }
       }
     } else {
+      if (!oncekiYerde && ((r.havada || 0) > 0.12 || (r.zipliyor && r.ziplaGecen > 0.1))) {
+        r.squashX = 1.18;
+        r.squashY = 0.84;
+        this.vfx.landRing(this, r.x, r.y, (r.havada || 0) > 0.35 || (r.ziplaGecen || 0) > 0.55);
+      }
       if ((r.havada || 0) > 0.12) { this.dusmeSesiDurdur(); this.ses("ses_dustu", { volume: 0.8 }); }
-      else if (r.zipliyor && r.ziplaGecen > 0.1) this.ses("ses_dustu", { volume: r.ziplaGecen > 0.6 ? 0.8 : 0.5 }); // zıplayıp derine inerse daha tok iniş
+      else if (r.zipliyor && r.ziplaGecen > 0.1) this.ses("ses_dustu", { volume: r.ziplaGecen > 0.6 ? 0.8 : 0.5 });
       r.havada = 0; r.zipliyor = false;
     }
 
     const rk = this.ruzgarUygula(r, dt);
     if (rk === 3) r.havada = 0;
+
     let yon = 0;
     if (this.tuslar.sol) yon = -1;
     if (this.tuslar.sag) yon = 1;
     r.pompa = Math.max(0, r.pompa - dt);
-    if (!r.yerde && yon !== 0) r.yon = yon; // havadayken de basılan yöne bakar
-    if (r.zipliyor && !r.yerde && rk !== 3 && yon !== 0) this.yatay(r, yon * REIS_HIZ * 0.9 * this.hizCarpan * dt, false); // zıplarken havada yönlendirme
-    if (rk === 3 && yon !== 0) this.yatay(r, yon * REIS_HIZ * 0.6 * this.hizCarpan * dt, false); // yukarı rüzgarda havada yana süzülür
+    if (!r.yerde && yon !== 0) r.yon = yon;
+
+    const turboHiz = this.ispanakKalan > 0 ? 1.25 : 1;
+    const turboKaz = this.ispanakKalan > 0 ? 1.55 : 1;
+
+    if (r.zipliyor && !r.yerde && rk !== 3 && yon !== 0) this.yatay(r, yon * REIS_HIZ * 0.9 * this.hizCarpan * turboHiz * dt, false);
+    if (rk === 3 && yon !== 0) this.yatay(r, yon * REIS_HIZ * 0.6 * this.hizCarpan * turboHiz * dt, false);
 
     let tex;
     if (yon !== 0 && r.pompa <= 0 && r.yerde && r.egik) {
-      // eğik yürüme: kazma yok, kum/toprak engel olur
       r.yon = yon;
-      this.yatay(r, yon * REIS_HIZ * EGIK_HIZ * this.hizCarpan * dt, false);
+      this.yatay(r, yon * REIS_HIZ * EGIK_HIZ * this.hizCarpan * turboHiz * dt, false);
       r.kazdi = false;
       r.kare += dt * 10;
       const adimNo = Math.floor(r.kare / 2);
-      if (adimNo !== r.sonAdim) { r.sonAdim = adimNo; this.ses("ses_adim" + Phaser.Math.Between(1, 3), { volume: 0.5 }); }
+      if (adimNo !== r.sonAdim) {
+        r.sonAdim = adimNo;
+        this.ses("ses_adim" + Phaser.Math.Between(1, 3), { volume: 0.5 });
+      }
       tex = this.kareler.reis_egil[Math.floor(r.kare) % this.kareler.reis_egil.length];
       r.idleSure = 0; r.blinkAsama = 0; r.blinkZaman = undefined;
     } else if (yon !== 0 && r.pompa <= 0 && r.yerde) {
       r.yon = yon;
-      const hizx = yon * (r.kazdi ? KAZMA_HIZ : REIS_HIZ) * this.hizCarpan * dt, kk = this.kayaOnde(r, yon);
-      const sonuc = kk ? this.kayaIt(r, kk, yon, hizx) : this.yatay(r, hizx, true); // kayayı iterken kazma yok
+      const hizx = yon * (r.kazdi ? KAZMA_HIZ * turboKaz : REIS_HIZ * turboHiz) * this.hizCarpan * dt;
+      const kk = this.kayaOnde(r, yon);
+      const sonuc = kk ? this.kayaIt(r, kk, yon, hizx) : this.yatay(r, hizx, true);
       r.kazdi = sonuc.kazdi;
       if (r.kazdi) r.kazZaman = zaman;
-      if (r.kazdi && this.kumParcacik && zaman - (this.sonKumPartik || 0) > 80) {
+      if (r.kazdi && zaman - (this.sonKumPartik || 0) > 65) {
         this.sonKumPartik = zaman;
-        this.kumParcacik.emitParticleAt(r.x + yon * 18, r.y - 20, 2);
+        this.vfx.dig(r.x + yon * 20, r.y - 34);
       }
-      if (r.kazdi && zaman - (this.sonKazmaSes || 0) > 420) {
+      if (r.kazdi && zaman - (this.sonKazmaSes || 0) > 390) {
         this.sonKazmaSes = zaman;
-        this.ses("ses_kum_kazma", { volume: 0.7, detune: Phaser.Math.Between(-120, 120) });
+        this.ses("ses_kum_kazma", { volume: 0.72, detune: Phaser.Math.Between(-120, 120) });
       }
-      r.kare += dt * (r.kazdi ? 8 : 12);
+      r.kare += dt * (r.kazdi ? 10 : 9.5);
       const kaziyor = zaman - (r.kazZaman || -1e9) < 250;
-      // adım sesi: yürüme döngüsünde her yarım turda bir (kazarken yok)
-      const adimNo = Math.floor(r.kare / 3);
+      const adimNo = Math.floor(r.kare / 2);
       if (adimNo !== r.sonAdim) {
         r.sonAdim = adimNo;
-        if (!kaziyor) this.ses("ses_adim" + Phaser.Math.Between(1, 3), { volume: 0.6 });
+        if (!kaziyor) {
+          this.ses("ses_adim" + Phaser.Math.Between(1, 3), { volume: 0.55 });
+          this.vfx.stepDust(r.x - yon * 10, r.y - 4, 2);
+        }
       }
-      tex = kaziyor ? this.kareler.reis_kaz[Math.floor(r.kare) % 6] : this.kareler.reis_walk[Math.floor(r.kare) % 6];
+      tex = kaziyor ? this.kareler.reis_kaz[Math.floor(r.kare) % 6] : this.kareler.reis_walk[Math.floor(r.kare) % this.kareler.reis_walk.length];
       r.idleSure = 0; r.blinkAsama = 0; r.blinkZaman = undefined;
     } else if (r.pompa > 0) {
-      tex = this.kareler.reis_pump[Math.floor(zaman / 120) % 2];
+      tex = this.kareler.reis_pump[Math.floor(zaman / 110) % 2];
       r.idleSure = 0; r.blinkAsama = 0; r.blinkZaman = undefined;
     } else if (r.yerde && r.egik) {
       tex = "reis_egil0";
       r.idleSure = 0; r.blinkAsama = 0; r.blinkZaman = undefined;
     } else if (r.yerde) {
-      // Boşta bekleme: ilk iki poz arasında aralıklarla geçiş yapar (peş peşe değil).
-      // Uzun süre kıpırdamazsa sabırsızlanıp ayağını yere vurmaya başlar.
       r.idleSure = (r.idleSure || 0) + dt * 1000;
       const sabirsiz = r.idleSure > IDLE_SABIR_ESIGI;
       if (sabirsiz) {
-        // Ayak vurma döngüsü: ayak çok kısa kalkar (idle3) -> yere vurur, kum adım sesi çalar (idle2)
-        // -> 1 sn bekler -> tekrar. Ses her vuruşta yeniden çalınır; böylece ses ile ayak hep aynı
-        // anda olur (uzun bir ses dosyasını döngüye alsaydık adımlar ayakla senkron kalmazdı).
         if (!r.ayakVuruyor) { r.ayakVuruyor = true; r.ayakKalkik = true; r.ayakDegisim = zaman + AYAK_KALDIR_SURE; }
         if (zaman > r.ayakDegisim) {
           if (r.ayakKalkik) {
             r.ayakKalkik = false; r.ayakDegisim = zaman + AYAK_VURUS_ARALIK;
             this.ses("ses_ayak_vur", { volume: 0.8 });
+            this.vfx.stepDust(r.x + r.yon * 12, r.y - 3, 2);
           } else { r.ayakKalkik = true; r.ayakDegisim = zaman + AYAK_KALDIR_SURE; }
         }
         tex = r.ayakKalkik ? "reis_idle3" : "reis_idle2";
@@ -1681,7 +1984,6 @@ class Oyun extends Phaser.Scene {
           r.idlePoz = r.idlePoz === 0 ? 1 : 0;
           r.idleDegisim = zaman + Phaser.Math.Between(IDLE_BEKLEME_MIN, IDLE_BEKLEME_MAX);
         }
-        // Normal beklemede ara sıra çift göz kırpma: kapa-aç-kapa-aç, sonra açık devam
         if (r.blinkZaman === undefined) r.blinkZaman = zaman + Phaser.Math.Between(IDLE_KIRPMA_ARALIK_MIN, IDLE_KIRPMA_ARALIK_MAX);
         if (!r.blinkAsama && zaman > r.blinkZaman) { r.blinkAsama = 1; r.blinkDegisim = zaman + IDLE_KIRPMA_KARE_SURE; }
         if (r.blinkAsama && zaman > r.blinkDegisim) {
@@ -1692,57 +1994,62 @@ class Oyun extends Phaser.Scene {
             r.blinkZaman = zaman + Phaser.Math.Between(IDLE_KIRPMA_ARALIK_MIN, IDLE_KIRPMA_ARALIK_MAX);
           }
         }
-        if (r.blinkAsama === 1 || r.blinkAsama === 3) tex = "reis_idle5";       // göz kapalı
-        else if (r.blinkAsama === 2 || r.blinkAsama === 4) tex = "reis_idle4"; // göz açık (kırpma pozu)
+        if (r.blinkAsama === 1 || r.blinkAsama === 3) tex = "reis_idle5";
+        else if (r.blinkAsama === 2 || r.blinkAsama === 4) tex = "reis_idle4";
         else tex = r.idlePoz === 0 ? "reis_idle0" : "reis_idle1";
       }
     } else {
       tex = "reis_walk0";
     }
-    // Havada iki ayrı durum: zıplama (yükselirken zıplama pozu, inerken iniş pozu) ve kazara düşme
-    // (eski bağıran düşme pozu). İniş pozuna tepe noktasından biraz önce geçilir, hareket akıcı görünsün.
+
     const havada = !r.yerde;
     const ziplamaPozu = havada && r.zipliyor;
     if (havada) tex = ziplamaPozu ? (r.vy < -120 ? "reis_zipla" : "reis_zipla_in") : "reis_dus";
 
-    // Basamak inip çıkarken görsel yükseklik yumuşak geçer (6 px'lik sıçrama görünmez)
     if (havada || r.gorselY === undefined || Math.abs(r.y - r.gorselY) > 3 * C) r.gorselY = r.y;
     else r.gorselY += (r.y - r.gorselY) * Math.min(1, dt * 18);
-    if (havada && !ziplamaPozu) r.spr.setOrigin(0.5, 0.5).setTexture(tex).setFlipX(r.yon > 0).setScale(REIS_OLCEK * 0.8).setPosition(r.x, r.y - 58);
-    else r.spr.setOrigin(0.5, 1).setTexture(tex).setFlipX(r.yon < 0).setScale(tex.startsWith("reis_egil") ? REIS_OLCEK * EGIK_OLCEK : REIS_OLCEK).setPosition(r.x, havada ? r.y : r.gorselY + REIS_YERE_BATMA);
 
-    // Pompa hortumu: pompanın alt ucundan çıkar, yerde kıvrılarak düşmana gider
+    const baseSc = tex.startsWith("reis_egil") ? REIS_OLCEK * EGIK_OLCEK : REIS_OLCEK;
+    if (havada && !ziplamaPozu) {
+      r.spr.setOrigin(0.5, 0.5).setTexture(tex).setFlipX(r.yon > 0)
+        .setScale(REIS_OLCEK * 0.82 * r.squashX, REIS_OLCEK * 0.82 * r.squashY)
+        .setPosition(r.x, r.y - 58);
+    } else {
+      r.spr.setOrigin(0.5, 1).setTexture(tex).setFlipX(r.yon < 0)
+        .setScale(baseSc * r.squashX, baseSc * r.squashY)
+        .setPosition(r.x, havada ? r.y : r.gorselY + REIS_YERE_BATMA);
+    }
+
+    // Ispanak Turbo aktifken altın parıltı tonu
+    if (this.ispanakKalan > 0) {
+      const parlak = Math.floor(zaman / 90) % 2 === 0;
+      r.spr.setTint(parlak ? 0xfff3b0 : 0xffffff);
+    } else {
+      r.spr.clearTint();
+    }
+
+    // Pompa hortumu (3D kauçuk boru + pirinç başlık)
     const h = this.pompaHedef;
     if (r.pompa > 0 && h && !h.olu) {
-      // hortum, pompa görselindeki hortum çıkış (soket) noktasından başlar: [merkezden yatay px, tabandan yukarı px] (görsel pikseli)
       const cikis = POMPA_HORTUM_CIKIS[tex] || POMPA_HORTUM_CIKIS.reis_pump0;
       const sx = r.x + r.yon * cikis[0] * REIS_OLCEK, sy = r.y - cikis[1] * REIS_OLCEK;
-      const ex = h.x - r.yon * h.w * 0.28, ey = h.tip.ucar ? h.y - h.h / 2 : h.y - 14;
+      const ex = h.x - r.yon * h.w * 0.28, ey = h.tip.ucar ? h.y - h.h / 2 : h.y - 16;
       const yer = Math.min(r.y, h.y) - 3;
-      const kontrol = new Phaser.Math.Vector2((sx + ex) / 2, Math.min(yer, Math.max(sy, ey) + 10));
+      const kontrol = new Phaser.Math.Vector2((sx + ex) / 2, Math.min(yer, Math.max(sy, ey) + 12));
       const egri = new Phaser.Curves.QuadraticBezier(new Phaser.Math.Vector2(sx, sy), kontrol, new Phaser.Math.Vector2(ex, ey));
       const nok = egri.getPoints(20);
-      // 3D boru: kontur, gövde, alt gölge, üst parlama
       const kay = (dy) => nok.map((p) => new Phaser.Math.Vector2(p.x, p.y + dy));
       const hg = this.hortum;
-      // hortum: pompa butonundaki koyu kömür grisi (pompanın eski hortumuna bakılarak kalınlaştırıldı)
-      hg.lineStyle(6.4, 0x0e0d0d, 1).strokePoints(nok);
-      hg.lineStyle(4.6, 0x383634, 1).strokePoints(nok);
-      hg.lineStyle(1.9, 0x1e1d1c, 1).strokePoints(kay(1.3));
-      hg.lineStyle(1.4, 0x6f6b67, 1).strokePoints(kay(-1));
-      hg.lineStyle(0.9, 0xa29d97, 0.7).strokePoints(kay(-1.5));
-      // düşman tarafındaki uç: koyu sarı pirinç başlık
+      hg.lineStyle(7.2, 0x2a1810, 1).strokePoints(nok);
+      hg.lineStyle(4.8, 0x45413e, 1).strokePoints(nok);
+      hg.lineStyle(1.8, 0x221f1d, 1).strokePoints(kay(1.4));
+      hg.lineStyle(1.4, 0x857f7a, 1).strokePoints(kay(-1.1));
       const t = egri.getTangent(1);
-      const L = 7.5, bx = ex - t.x * L, by = ey - t.y * L;
+      const L = 8.5, bx = ex - t.x * L, by = ey - t.y * L;
       const nx = -t.y, ny = t.x;
-      hg.lineStyle(6.4, 0x2e2010, 1).lineBetween(bx, by, ex, ey);
-      hg.lineStyle(5.2, 0x9a7638, 1).lineBetween(bx, by, ex, ey);
-      hg.lineStyle(1.8, 0x5e4520, 1).lineBetween(bx + nx * 1.4, by + ny * 1.4, ex + nx * 1.4, ey + ny * 1.4);
-      hg.lineStyle(1.4, 0xd8b673, 1).lineBetween(bx - nx * 1.1, by - ny * 1.1, ex - nx * 1.1, ey - ny * 1.1);
-      hg.lineStyle(0.6, 0xf4e2b0, 0.9).lineBetween(bx - nx * 1.7, by - ny * 1.7, ex - nx * 1.7, ey - ny * 1.7);
-      // halka
-      const hx = bx + t.x * 2.3, hy = by + t.y * 2.3;
-      hg.lineStyle(1.2, 0x4a3518, 1).lineBetween(hx + nx * 2.6, hy + ny * 2.6, hx - nx * 2.6, hy - ny * 2.6);
+      hg.lineStyle(7.2, 0x2a1810, 1).lineBetween(bx, by, ex, ey);
+      hg.lineStyle(5.2, 0xd49c38, 1).lineBetween(bx, by, ex, ey);
+      hg.lineStyle(1.6, 0xfff0a8, 0.9).lineBetween(bx - nx * 1.4, by - ny * 1.4, ex - nx * 1.4, ey - ny * 1.4);
     }
   }
 
@@ -1752,15 +2059,13 @@ class Oyun extends Phaser.Scene {
       if (d.olu) continue;
       if (d.tip.ucar) d.yerde = true; else this.yercekimi(d, dt);
 
-      // kumun altında kaldı mı
       const b = this.govde(d);
       let dolu = 0, top = 0;
       for (let y = b.y0; y <= b.y1; y++) for (let x = b.x0; x <= b.x1; x++) { top++; if (this.hucre(x, y) === KUM) dolu++; }
       if (top && dolu / top > 0.45) { this.patlat(d, 300); continue; }
 
-      if (d.y > ALT + 100) { d.olu = true; d.spr.destroy(); this.puanEkle(150, d.x, ALT); continue; }
+      if (d.y > ALT + 100) { d.olu = true; d.spr.destroy(); this.puanEkle(150, d.x, ALT - 20); continue; }
 
-      // rüzgar
       const rk = this.ruzgarKuvvet(d);
       if (d.tip.ucar) {
         if (rk === 1 || rk === 2) this.yatay(d, (rk === 1 ? 1 : -1) * RUZGAR_HIZ * dt, false);
@@ -1768,25 +2073,30 @@ class Oyun extends Phaser.Scene {
         else if (d.hoverEk) d.hoverEk += Math.sign(-d.hoverEk) * Math.min(Math.abs(d.hoverEk), 70 * dt);
       } else if (rk) this.ruzgarUygula(d, dt);
 
-      // sönme: pompalama bıraktıktan 0,5 sn sonra başlar, sonra hızlıca (0,35 sn'de bir kademe) söner
-      if (d.sisme > 0 && zaman - d.sonPompa > 500 && zaman - (d.sonSonme || 0) > 350) { d.sisme--; d.sonSonme = zaman; this.ses("ses_sonme", { volume: 0.6 }); }
+      if (d.sisme > 0 && zaman - d.sonPompa > 500 && zaman - (d.sonSonme || 0) > 350) {
+        d.sisme--;
+        d.sonSonme = zaman;
+        this.ses("ses_sonme", { volume: 0.6 });
+      }
 
       if (d.sisme > 0) {
-        d.spr.setTexture(d.tip.ad + "_pump" + Math.min(3, d.sisme)).setPosition(d.x, d.tip.ucar ? d.y - d.h / 2 : d.y);
+        // Şişme kademesi 3'te patlamak üzereyken panik titremesi!
+        const jitter = d.sisme >= 3 ? (Math.random() - 0.5) * 5 : 0;
+        d.spr.setTexture(d.tip.ad + "_pump" + Math.min(3, d.sisme))
+          .setPosition(d.x + jitter, (d.tip.ucar ? d.y - d.h / 2 : d.y) + jitter * 0.5);
         continue;
       }
 
       if (d.tip.ucar) {
-        // Uçan kuş: aynı hizadaysa Reis'e doğru süzülür, geçtikten sonra (280 px) dönüp tekrar gelir; duvara çarpınca döner
-        d.faz += dt * 3.2;
-        d.y = d.zemin - KUS_HAVA - (d.hoverEk || 0) + Math.sin(d.faz) * 2.5;
+        d.faz += dt * 3.4;
+        d.y = d.zemin - KUS_HAVA - (d.hoverEk || 0) + Math.sin(d.faz) * 2.8;
         const gor = !r.olu && Math.abs(r.y - d.zemin) < 70 && !this.aradaDuvarVarMi(d, r);
         if (gor && !d.hedefAldi) { d.yon = Math.sign(r.x - d.x) || d.yon; d.hedefAldi = true; }
         if (gor && (r.x - d.x) * d.yon < -280) d.yon *= -1;
         if (!gor) d.hedefAldi = false;
         const s = this.yatay(d, d.yon * d.tip.hiz * this.hizCarpan * dt, false);
         if (s.durdu) d.yon *= -1;
-        d.kare += dt * 12;
+        d.kare += dt * 11;
         const kk = this.kareler.bird_walk;
         d.spr.setTexture(kk[Math.floor(d.kare) % kk.length]).setFlipX(d.yon < 0).setPosition(d.x, d.y - d.h / 2);
         continue;
@@ -1810,7 +2120,6 @@ class Oyun extends Phaser.Scene {
     for (const d of this.dusmanlar) {
       if (d.olu || d.sisme > 0) continue;
       if (d.tip.ucar) {
-        // kuş: ayakta kafaya çarpar, eğikken altından geçilir
         const oy = Math.min(d.y, r.y) - Math.max(d.y - d.h, r.y - r.h);
         if (Math.abs(d.x - r.x) < (d.w + r.w) / 2 - 14 && oy > 6) return this.olum();
         continue;
@@ -1825,24 +2134,41 @@ class Oyun extends Phaser.Scene {
     this.durum = "olum";
     this.reis.olu = true;
     this.reis.vy = -400;
+    this.bolumdeOldu = true;
     this.dusmeSesiDurdur();
+    this.cameras.main.shake(180, 0.009);
+    Vfx.vibrate(45);
     this.ses("ses_olme", { volume: 0.9 });
-    // Bir can gider. Can kalmışsa bölüm hemen baştan başlar, kalmamışsa oyun bitti ekranı gelir.
+
     this.can = Math.max(0, this.can - 1);
     kayitYaz("dpd_can", this.can);
     this.kalpGuncelle(this.can);
-    this.time.delayedCall(1200, () => {
-      if (this.can > 0) this.scene.restart({ bolum: this.bolum, skor: this.baslangicSkor, tur: this.tur });
-      else this.bitisEkrani(false);
+    this.tweens.addCounter({
+      from: 0, to: 1, duration: 1200,
+      onComplete: () => {
+        if (this.can > 0) this.scene.restart({ bolum: this.bolum, skor: this.baslangicSkor, tur: this.tur, oldu: true });
+        else this.bitisEkrani(false);
+      }
     });
   }
 
   bolumBitti() {
     if (this.durum !== "oyun") return;
     this.durum = "kazandi";
-    enYuksekBolum(this.bolum + 2); // sonraki bölümün kilidi açılır
+    enYuksekBolum(this.bolum + 2);
 
-    // Eski bölüm tekrar oynanıyorsa en son kalınan yüksek ana kayıt düşürülmesin
+    // 3 Yıldız hesapla
+    const gecenSn = (performance.now() - this.bolumBaslangic) / 1000;
+    let yildiz = 1;
+    if (!this.bolumdeOldu || this.toplananHazine > 0 || this.maxCombo >= 2) yildiz = 2;
+    if (!this.bolumdeOldu && (this.toplananHazine >= 1 || gecenSn <= 28 || this.maxCombo >= 2)) yildiz = 3;
+    this.kazanilanYildiz = yildiz;
+    yildizYaz(this.bolum, yildiz);
+
+    // En iyi skor güncelle
+    const eskiRekor = kayitOku("dpd_en_iyi_skor", 0);
+    if (this.skor > eskiRekor) kayitYaz("dpd_en_iyi_skor", this.skor);
+
     const mevcutKayitli = kayitOku("dpd_bolum", 0);
     if (this.bolum >= mevcutKayitli) {
       if (this.bolum + 1 >= BOLUMLER.length) {
@@ -1852,42 +2178,81 @@ class Oyun extends Phaser.Scene {
         kayitYaz("dpd_bolum", this.bolum + 1);
       }
     }
-    this.ses("ses_kazandi", { volume: 0.9 });
-    this.time.delayedCall(700, () => this.bitisEkrani(true));
+    this.ses("ses_kazandi", { volume: 0.92 });
+    this.vfx.confettiBurst(W, 240);
+    this.tweens.addCounter({ from: 0, to: 1, duration: 700, onComplete: () => this.bitisEkrani(true) });
   }
 
   bitisEkrani(kazandi) {
     const grup = this.add.container(0, 0).setDepth(50);
-    grup.add(this.add.rectangle(W / 2, H / 2, W, H, 0x000000, 0.6).setInteractive());
-    const panel = this.add.image(W / 2, 430, "panel");
-    panel.setScale(640 / panel.width);
-    grup.add(panel);
-    grup.add(this.add.text(W / 2, 370, kazandi ? metin("done") : metin("over"), { ...YAZI, fontSize: "64px" }).setOrigin(0.5));
-    grup.add(this.add.text(W / 2, 470, this.skorMetni(), { ...YAZI, fontSize: "48px", color: "#ffe066" }).setOrigin(0.5));
+    grup.add(this.add.rectangle(W / 2, H / 2, W, H, 0x0b0603, 0.68).setInteractive());
 
-    let mesgul = false; // reklam beklenirken ikinci kez basılmasın
+    const kart = this.add.container(W / 2, 460).setScale(0.5).setAlpha(0);
+    const panel = this.add.image(0, 0, "panel");
+    panel.setScale(640 / panel.width);
+    kart.add(panel);
+
+    kart.add(this.add.text(0, -88, kazandi ? metin("done") : metin("over"), {
+      ...YAZI, fontSize: kazandi ? "40px" : "52px", color: kazandi ? "#ffe45e" : "#ff857a", strokeThickness: 8
+    }).setOrigin(0.5));
+
+    if (kazandi) {
+      const ySayi = this.kazanilanYildiz || 1;
+      for (let i = 0; i < 3; i++) {
+        const dolu = i < ySayi;
+        const sx = (i - 1) * 102;
+        const sy = i === 1 ? -16 : -6;
+        const st = this.add.image(sx, sy, dolu ? "ui_star_full" : "ui_star_empty");
+        const hedefSc = 84 / st.width;
+        st.setScale(0.01);
+        kart.add(st);
+        this.tweens.add({
+          targets: st,
+          scaleX: hedefSc,
+          scaleY: hedefSc,
+          delay: 180 + i * 160,
+          duration: 300,
+          ease: "Back.Out",
+          onStart: () => { if (dolu) Vfx.Sfx.star(sesDurumu() < 2, i); }
+        });
+      }
+      kart.add(this.add.text(0, 68, this.skorMetni(), { ...YAZI, fontSize: "40px", color: "#fff8db", strokeThickness: 7 }).setOrigin(0.5));
+      const rekor = Math.max(this.skor, kayitOku("dpd_en_iyi_skor", 0));
+      kart.add(this.add.text(0, 118, `${metin("best")}: ${rekor}`, { ...YAZI, fontSize: "24px", color: "#ffe082", strokeThickness: 5 }).setOrigin(0.5));
+    } else {
+      kart.add(this.add.text(0, 12, this.skorMetni(), { ...YAZI, fontSize: "46px", color: "#ffe45e", strokeThickness: 7 }).setOrigin(0.5));
+      const rekor = Math.max(this.skor, kayitOku("dpd_en_iyi_skor", 0));
+      kart.add(this.add.text(0, 76, `${metin("best")}: ${rekor}`, { ...YAZI, fontSize: "26px", color: "#fff0c2", strokeThickness: 5 }).setOrigin(0.5));
+    }
+
+    grup.add(kart);
+    this.tweens.add({ targets: kart, scale: 1, alpha: 1, duration: 320, ease: "Back.Out" });
+
+    let mesgul = false;
     if (kazandi) {
       const son = this.bolum + 1 >= BOLUMLER.length;
-      grup.add(this.barButon(W / 2, 820, "bar_yesil", son ? metin("harder") : metin("next"), async () => {
+      grup.add(this.barButon(W / 2, 830, "bar_yesil", son ? metin("harder") : metin("next"), async () => {
         if (mesgul) return;
         mesgul = true;
-        await Ads.bolumGecti(); // her 10 bölümde bir geçiş reklamı; reklam kapanınca devam
+        Vfx.Sfx.click(sesDurumu() < 2);
+        await Ads.bolumGecti();
         this.scene.restart({ bolum: son ? 0 : this.bolum + 1, skor: this.skor, tur: son ? this.tur + 1 : this.tur });
       }));
     } else {
-      // Canlar bitti: reklam izleyip kalınan bölümden tam canla devam et, ya da en baştan başla
-      const hata = this.add.text(W / 2, 910, "", { ...YAZI, fontSize: "26px", color: "#ffd1d1", strokeThickness: 6 }).setOrigin(0.5);
+      const hata = this.add.text(W / 2, 912, "", { ...YAZI, fontSize: "24px", color: "#ffd1d1", strokeThickness: 6 }).setOrigin(0.5);
       grup.add(hata);
-      grup.add(this.barButon(W / 2, 820, "bar_mor", metin("ad"), async () => {
+      grup.add(this.barButon(W / 2, 815, "bar_mor", metin("ad"), async () => {
         if (mesgul) return;
         mesgul = true;
+        Vfx.Sfx.click(sesDurumu() < 2);
         const izlendi = await Ads.odulluIzle();
         mesgul = false;
-        if (!izlendi) { hata.setText(metin("adFail")); return; } // reklam yok ya da yarıda kapatıldı: tekrar denenebilir
+        if (!izlendi) { hata.setText(metin("adFail")); return; }
         kayitYaz("dpd_can", CAN_MAX);
-        this.scene.restart({ bolum: this.bolum, skor: this.baslangicSkor, tur: this.tur });
+        this.scene.restart({ bolum: this.bolum, skor: this.baslangicSkor, tur: this.tur, oldu: false });
       }));
-      grup.add(this.barButon(W / 2, 1000, "bar_yesil", metin("startOver"), () => {
+      grup.add(this.barButon(W / 2, 995, "bar_turuncu", metin("startOver"), () => {
+        Vfx.Sfx.click(sesDurumu() < 2);
         kayitYaz("dpd_can", CAN_MAX);
         kayitYaz("dpd_bolum", 0);
         this.scene.restart({ bolum: 0, skor: 0, tur: this.tur });
@@ -1895,13 +2260,12 @@ class Oyun extends Phaser.Scene {
     }
   }
 
-  // Uzun buton (yazı üstüne kodla eklenir)
   barButon(x, y, key, yazi, tik, yaziKaydir = 0) {
     const c = this.add.container(x, y);
     const arka = this.add.image(0, 0, key).setInteractive({ useHandCursor: true });
-    const olcek = 460 / arka.width;
+    const olcek = 480 / arka.width;
     arka.setScale(olcek);
-    const t = this.add.text(yaziKaydir, -4, yazi, { ...YAZI, fontSize: yazi.length > 16 ? "31px" : "42px", strokeThickness: 7 }).setOrigin(0.5);
+    const t = this.add.text(yaziKaydir, -4, yazi, { ...YAZI, fontSize: yazi.length > 16 ? "28px" : "38px", strokeThickness: 7 }).setOrigin(0.5);
     arka.on("pointerdown", () => { c.setScale(0.94); });
     arka.on("pointerout", () => c.setScale(1));
     arka.on("pointerup", () => { c.setScale(1); tik(); });
@@ -1915,38 +2279,21 @@ window.oyun = new Phaser.Game({
   width: W,
   height: H,
   parent: "oyun",
-  backgroundColor: "#2b1d12",
+  backgroundColor: "#1b9cd8",
   scale: { mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.CENTER_BOTH },
   input: { activePointers: 4 },
   scene: [Oyun]
 });
 
-// Ekran oyun alanından uzun/geniş olunca kalan boş bantları doldur (oyun mantığı değişmez):
-// canvas'ın gökyüzü/kum sınırı (ALT) ekranda nerede ise, onun üstü gökyüzü, altı kum dokusu olur.
-// Kum dokusu canvas'taki alt kum (altKaya) ile aynı ölçek ve hizada döşenir, böylece ek yeri görünmez.
-const KUM_IMG = new Image();
-KUM_IMG.src = "assets/doku_kum.png";
+// Ekran oyun alanından uzun/geniş olunca kalan kenar bantlarını uyumlu doldur
 function bantlariDoldur() {
   const cv = window.oyun && window.oyun.canvas;
-  if (!cv || !KUM_IMG.complete || !KUM_IMG.naturalHeight) return;
+  if (!cv) return;
   const r = cv.getBoundingClientRect();
   if (!r.height) return;
   const s = r.height / H, sinir = r.top + ALT * s;
-  document.body.style.background = `linear-gradient(to bottom, #5bb8f0 0px, #5bb8f0 ${r.top}px, #bfe9ff ${sinir}px)`;
-  let kum = document.getElementById("kumBant");
-  if (!kum) {
-    kum = document.createElement("div");
-    kum.id = "kumBant";
-    kum.style.cssText = "position:fixed;left:0;right:0;bottom:0;z-index:0;pointer-events:none;background-image:url(assets/doku_kum.png);background-repeat:repeat";
-    document.body.appendChild(kum);
-  }
-  const tw = KUM_IMG.naturalWidth * s, th = KUM_IMG.naturalHeight * s;
-  const bas = -(ALAN_H % KUM_IMG.naturalHeight) * s; // altKaya() ile aynı dikey kaydırma
-  kum.style.top = sinir + "px";
-  kum.style.backgroundSize = `${tw}px ${th}px`;
-  kum.style.backgroundPosition = `${r.left}px ${bas}px`;
+  document.body.style.background = `linear-gradient(to bottom, #168fe0 0px, #59c7f8 ${r.top + 140 * s}px, #c4f4ff ${sinir}px, #382010 ${sinir}px, #221208 100%)`;
 }
-KUM_IMG.onload = bantlariDoldur;
 window.oyun.events.once("ready", bantlariDoldur);
 window.oyun.scale.on("resize", () => setTimeout(bantlariDoldur, 0));
 window.addEventListener("resize", () => setTimeout(bantlariDoldur, 60));

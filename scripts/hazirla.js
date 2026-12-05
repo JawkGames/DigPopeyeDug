@@ -48,7 +48,7 @@ if (adim === "android") {
   const gradle = path.join(app, "build.gradle");
   const no = process.env.GITHUB_RUN_NUMBER || "1";
   let g = fs.readFileSync(gradle, "utf8");
-  g = g.replace(/versionCode \d+/, `versionCode ${no}`).replace(/versionName "[^"]*"/, `versionName "1.0.${no}"`);
+  g = g.replace(/versionCode \d+/, `versionCode ${no}`).replace(/versionName "[^"]*"/, `versionName "2.0.${no}"`);
   // Yayın imzası (GitHub Secrets'ta keystore varsa)
   if (process.env.KEYSTORE_PATH && !g.includes("signingConfigs")) {
     g = g.replace("    buildTypes {", `    signingConfigs {
@@ -80,7 +80,7 @@ if (adim === "android") {
   // Android 12+ sistem açılış ekranı sadece simgeyi gösterir; arka plan rengi simgeyle uyumlu olsun
   const stil = path.join(res, "values/styles.xml");
   let st = fs.readFileSync(stil, "utf8");
-  if (!st.includes("windowSplashScreenBackground")) st = st.replace('<style name="AppTheme.NoActionBarLaunch" parent="Theme.SplashScreen">', '<style name="AppTheme.NoActionBarLaunch" parent="Theme.SplashScreen">\n        <item name="windowSplashScreenBackground">#8D3F18</item>');
+  if (!st.includes("windowSplashScreenBackground")) st = st.replace('<style name="AppTheme.NoActionBarLaunch" parent="Theme.SplashScreen">', '<style name="AppTheme.NoActionBarLaunch" parent="Theme.SplashScreen">\n        <item name="windowSplashScreenBackground">#1B9CD8</item>');
   fs.writeFileSync(stil, st);
 
   console.log("Android ayarlandı. AdMob:", admobId, "sürüm:", no);

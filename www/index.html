@@ -5,10 +5,29 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
   <title>DigPopeyeDug</title>
   <style>
-    html, body { margin: 0; height: 100%; background: #2b1d12; overflow: hidden; touch-action: none; user-select: none; }
-    #oyun { width: 100vw; height: 100vh; position: relative; z-index: 1; } /* boş bant dolgusunun (#kumBant, game.js) üstünde */
-    /* Açılış görseli: oyun yüklenene kadar görünür, sonra solarak kalkar (game.js > create) */
-    #acilis { position: fixed; inset: 0; z-index: 10; background: #8d3f18 url(assets/acilis.jpg) center / cover no-repeat; transition: opacity .5s; }
+    html, body {
+      margin: 0;
+      height: 100%;
+      background: #1b9cd8;
+      overflow: hidden;
+      touch-action: none;
+      user-select: none;
+      -webkit-user-select: none;
+      -webkit-tap-highlight-color: transparent;
+    }
+    #oyun { width: 100vw; height: 100vh; position: relative; z-index: 1; }
+    #acilis {
+      position: fixed;
+      inset: 0;
+      z-index: 20;
+      background: #1b9cd8 url(assets/acilis.jpg) center / cover no-repeat;
+      transition: opacity .55s cubic-bezier(.4, 0, .2, 1), transform .55s cubic-bezier(.4, 0, .2, 1);
+    }
+    #acilis.kapan {
+      opacity: 0;
+      transform: scale(1.04);
+      pointer-events: none;
+    }
   </style>
 </head>
 <body>
@@ -20,6 +39,7 @@
   <script src="js/config.js"></script>
   <script src="js/ads.js"></script>
   <script src="js/levels.js"></script>
+  <script src="js/vfx.js"></script>
   <script src="js/game.js"></script>
 </body>
 </html>

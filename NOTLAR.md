@@ -2,6 +2,16 @@
 
 ## Bekleyenler
 
+## v2.0 — Baştan Sona Yeni Görseller, Arayüz ve Oynanış Cilası (`v2` dalı)
+- **Tam görsel yeniden yapım:** Açılış ekranı, Android uygulama ikonları (tüm mipmap yoğunlukları + adaptive foreground), ana karakter Reis (yürüme, kazma, eğilme, zıplama, pompa, düşme, sabırsız ayak vurma), tüm düşmanlar (yengeç, ahtapot, kuş + şişme ve patlama efektleri), Tiki rüzgar heykeli, kaya bloğu, testere, sallanan mayın topu, dikenler, pirinç çerçeveli ahşap kapak ve tüm arayüz/kontrol butonları tek bir canlı 2D el çizimi (hand-inked) sanat diliyle baştan üretildi.
+- **Katmanlı yeraltı ve kıyı atmosferi:** Canlı gökyüzü, süzülen bulutlar, güneş ışınları, uzak okyanus/ada silüeti, süzülen toz zerrecikleri; kum (altın plaj kumu), kazılabilir toprak (katmanlı terracotta) ve kırılmaz ana kaya (arduvaz taş blok) artık ilk bakışta net ayrışıyor.
+- **Yeni mekanikler ve oyun hissi (`www/js/vfx.js` + `www/js/game.js`):**
+  - Gömülü hazineler (altın sikke, zümrüt, yakut) ve **Ispanak Gücü** (6 sn hız + hızlı kazma + 2 pompada patlatma + 2x puan + altın aura).
+  - Zincirleme **Kombo Sistemi** (`2x`, `3x`, `4x+`), kısa çarpma duraklaması (hit-stop), titreşim ve konfeti.
+  - **3 Yıldız Bölüm Ustalığı** ve rekor takibi (`dpd_yildizlar`, `dpd_en_iyi_skor`), yıldızlı bölüm seçim panosu (`bolumSecimi: true`).
+  - Coyote-time (90 ms), zıplama tamponu (110 ms), esnek (squash & stretch) animasyonlar ve WebAudio mikro-efektler.
+- **Play Store güncelleme uyumu:** `paketAdi` (`com.jawk.digpopeyedug`), AdMob kimlikleri, mevcut kayıt anahtarları (`dpd_*`) ve `GITHUB_RUN_NUMBER` tabanlı artan `versionCode` korundu (`versionName: 2.0.x`). `main` dalı eski v0.61 sürümü olarak dokunulmadan bırakıldı.
+
 ## v0.51 — 4 Yeni Zor Sıralama Bölümü (52-55)
 Hepsi oyunda doğru sırayla oynanıp kazanıldı; tuzaklar da tek tek denendi.
 - 52 Rüzgar Sırası: heykel kayayı kapalı kapağın üstünden sağdaki kuyuya üfler (yengeci ezer). Kapak önce açılırsa kaya aşağı düşer, yengeç ölmez. Rüzgar açıkken yürüyen Reis kuyuya savrulup sıkışır. Alt odada iniş yeri 1 kare yüksek tümsek (düşmanlar çıkamaz).

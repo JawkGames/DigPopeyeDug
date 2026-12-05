@@ -1,12 +1,12 @@
-// Oyunun tüm ayarları burada. AdMob ID'leri de burada.
+// Oyunun tüm ayarları burada. AdMob ID'leri ve paket adı Play Store güncelleme uyumu için korunur.
 window.OYUN_CONFIG = {
   oyunAdi: "DigPopeyeDug",
-  surum: "v0.61", // sağ altta görünür
+  surum: "v2.0", // sağ altta görünür
   paketAdi: "com.jawk.digpopeyedug", // Play Store'a yüklendikten sonra DEĞİŞTİRİLEMEZ
 
-  // Pasif özellikler: kod duruyor, sadece kapalı. true yapınca geri gelir.
+  // Özellikler
   ozellik: {
-    bolumSecimi: false, // üstteki bölüm seçme butonu + paneli
+    bolumSecimi: true,  // üstteki bölüm seçme butonu + yıldızlı panel
     tamEkran: false     // tarayıcıda tam ekran butonu (telefonda zaten tam ekran)
   },
 
