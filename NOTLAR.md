@@ -2,6 +2,15 @@
 
 ## Bekleyenler
 
+## v0.62 — Yeni Reklam Yerleşimleri, Android Tam Ekran + R8
+- Can kaybedince panel: "Reklam izle: +1 can" (kısa ödüllü geçiş), "Reklam izle: bölümü atla" (uzun ödüllü, aynı bölümde 2+ ölümde), "Devam".
+- Canlar bitince: uzun ödüllü = tam canla devam, kısa ödüllü geçiş = 1 canla devam, bölümü atla (2+ ölümde), Baştan Başla.
+- Bölüm sonu: "Reklam izle: 2x puan" (kısa ödüllü geçiş, o bölümde kazanılan puan 2 kat, tek sefer).
+- Geçiş reklamı: 10 bölümde bir kuralı kalktı. Bölüm geçince ve her 3 ölümde bir denenir; iki tam ekran reklam arası en az 150 sn (config: gecisAralikSn, olumGecisSikligi, bolumAtlaOlum).
+- Yeni AdMob birimi: odulluGecis ca-app-pub-7983529419004158/8144568844.
+- Sonuç panelleri tek ortak fonksiyonda (panelAc); buton sayısına göre boy/aralık ayarlanır, yazılar butona sığdırılır.
+- Android: immersive tam ekran (MainActivity hazirla.js'te yazılır), R8 küçültme + kaynak küçültme (Capacitor/AdMob keep kuralları), screen.portrait required=false.
+
 ## v0.51 — 4 Yeni Zor Sıralama Bölümü (52-55)
 Hepsi oyunda doğru sırayla oynanıp kazanıldı; tuzaklar da tek tek denendi.
 - 52 Rüzgar Sırası: heykel kayayı kapalı kapağın üstünden sağdaki kuyuya üfler (yengeci ezer). Kapak önce açılırsa kaya aşağı düşer, yengeç ölmez. Rüzgar açıkken yürüyen Reis kuyuya savrulup sıkışır. Alt odada iniş yeri 1 kare yüksek tümsek (düşmanlar çıkamaz).

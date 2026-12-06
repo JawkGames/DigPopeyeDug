@@ -123,13 +123,20 @@ const YAZI = { fontFamily: "Arial Black, Arial", fontStyle: "bold", color: "#fff
 // Dil: varsayılan İngilizce, bayrak düğmesiyle Türkçe'ye geçilir. Seçim kaydedilir.
 const METIN = {
   en: { level: "Level", score: "Score", hint: "Tap the hatches to open them!", levels: "LEVELS", done: "Level Complete!", over: "Game Over",
-        next: "Next Level", harder: "Restart, Harder!", ad: "Watch Ad, Continue", startOver: "Start Over", adFail: "Ad not available, try again" },
+        next: "Next Level", harder: "Restart, Harder!", ad: "Watch Ad: Full Lives", startOver: "Start Over", adFail: "Ad not available, try again",
+        lostLife: "You Lost a Life!", lives: "Lives", cont: "Continue", lifeAd: "Watch Ad: +1 Life", shortAd: "Short Ad: 1 Life",
+        skipAd: "Watch Ad: Skip Level", doubleAd: "Watch Ad: 2x Score" },
   tr: { level: "Bölüm", score: "Skor", hint: "Kapaklara dokun, açılsın!", levels: "BÖLÜMLER", done: "Bölüm Tamam!", over: "Oyun Bitti",
-        next: "Sonraki Bölüm", harder: "Daha Zor Baştan Başla", ad: "Reklam izle, devam et", startOver: "Baştan Başla", adFail: "Reklam yüklenemedi, tekrar dene" }
+        next: "Sonraki Bölüm", harder: "Daha Zor Baştan Başla", ad: "Reklam izle: tam canla devam", startOver: "Baştan Başla", adFail: "Reklam yüklenemedi, tekrar dene",
+        lostLife: "Can Kaybettin!", lives: "Can", cont: "Devam", lifeAd: "Reklam izle: +1 can", shortAd: "Kısa reklam: 1 canla devam",
+        skipAd: "Reklam izle: bölümü atla", doubleAd: "Reklam izle: 2x puan" }
 };
 let DIL = kayitOku("dpd_dil", "en");
 if (!METIN[DIL]) DIL = "en";
 const metin = (k) => METIN[DIL][k];
+// Yazı verilen genişliğe sığmıyorsa orantılı küçült
+const sigdir = (t, maxEn) => (t.width > maxEn ? t.setScale(maxEn / t.width) : t);
+const REKLAM_AYAR = window.OYUN_CONFIG.reklam;
 
 function kayitOku(k, v) { try { const x = localStorage.getItem(k); return x === null ? v : JSON.parse(x); } catch (e) { return v; } }
 function kayitYaz(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
@@ -178,6 +185,10 @@ class Oyun extends Phaser.Scene {
 
     // Ulaşılan en yüksek bölüm kalıcı korunur (eski bir bölüm seçilse bile kaybolmaz)
     enYuksekBolum(this.bolum + 1);
+
+    // Bu bölümde kaç kez ölündü (belli sayıdan sonra "reklam izle, bölümü atla" çıkar)
+    const o = kayitOku("dpd_bolum_olum", {});
+    this.bolumOlum = o.b === this.bolum && o.t === this.tur ? o.n : 0;
   }
 
   preload() {
@@ -1831,20 +1842,19 @@ class Oyun extends Phaser.Scene {
     this.can = Math.max(0, this.can - 1);
     kayitYaz("dpd_can", this.can);
     this.kalpGuncelle(this.can);
-    this.time.delayedCall(1200, () => {
-      if (this.can > 0) this.scene.restart({ bolum: this.bolum, skor: this.baslangicSkor, tur: this.tur });
-      else this.bitisEkrani(false);
-    });
+    this.bolumOlum++;
+    kayitYaz("dpd_bolum_olum", { b: this.bolum, t: this.tur, n: this.bolumOlum });
+    this.time.delayedCall(1200, () => (this.can > 0 ? this.olumEkrani() : this.bitisEkrani(false)));
   }
 
-  bolumBitti() {
-    if (this.durum !== "oyun") return;
-    this.durum = "kazandi";
-    enYuksekBolum(this.bolum + 2); // sonraki bölümün kilidi açılır
+  // Bölümü baştan oyna (canlar olduğu gibi kalır)
+  bolumuYenidenBaslat() { this.scene.restart({ bolum: this.bolum, skor: this.baslangicSkor, tur: this.tur }); }
 
+  // Bölüm geçilince (ya da reklamla atlanınca) kalınan yeri kaydeder
+  ilerlemeKaydet() {
+    enYuksekBolum(this.bolum + 2); // sonraki bölümün kilidi açılır
     // Eski bölüm tekrar oynanıyorsa en son kalınan yüksek ana kayıt düşürülmesin
-    const mevcutKayitli = kayitOku("dpd_bolum", 0);
-    if (this.bolum >= mevcutKayitli) {
+    if (this.bolum >= kayitOku("dpd_bolum", 0)) {
       if (this.bolum + 1 >= BOLUMLER.length) {
         kayitYaz("dpd_bolum", 0);
         kayitYaz("dpd_tur", this.tur + 1);
@@ -1852,56 +1862,136 @@ class Oyun extends Phaser.Scene {
         kayitYaz("dpd_bolum", this.bolum + 1);
       }
     }
+  }
+
+  // Sonraki bölüme geç (son bölümse yeni turla baştan)
+  sonrakiBolumeGec(skor) {
+    const son = this.bolum + 1 >= BOLUMLER.length;
+    this.scene.restart({ bolum: son ? 0 : this.bolum + 1, skor, tur: son ? this.tur + 1 : this.tur });
+  }
+
+  // Reklamla bölümü atla: puan verilmez, canlar verilen değere ayarlanır
+  bolumAtla(can) {
+    this.ilerlemeKaydet();
+    kayitYaz("dpd_can", can);
+    this.sonrakiBolumeGec(this.baslangicSkor);
+  }
+
+  // Bu bölümde yeterince ölündüyse "bölümü atla" butonu (uzun ödüllü reklam)
+  atlaButonu(can) {
+    return this.bolumOlum >= REKLAM_AYAR.bolumAtlaOlum
+      ? [{ key: "bar_turuncu", yazi: metin("skipAd"), tik: this.reklamla("odullu", () => this.bolumAtla(can)) }] : [];
+  }
+
+  // Can kaybedildi ama can kaldı: +1 can (kısa reklam), bölümü atla (uzun reklam) ya da devam
+  olumEkrani() {
+    this.panelAc(metin("lostLife"), metin("lives") + ": " + this.can, [
+      { key: "bar_mor", yazi: metin("lifeAd"), tik: this.reklamla("odulluGecis", () => {
+        this.can = Math.min(CAN_MAX, this.can + 1);
+        kayitYaz("dpd_can", this.can);
+        this.bolumuYenidenBaslat();
+      }) },
+      ...this.atlaButonu(this.can),
+      { key: "bar_yesil", yazi: metin("cont"), tik: this.kilitli(async () => {
+        await Ads.olumOldu(); // birkaç ölümde bir geçiş reklamı
+        this.bolumuYenidenBaslat();
+      }) }
+    ]);
+  }
+
+  bolumBitti() {
+    if (this.durum !== "oyun") return;
+    this.durum = "kazandi";
+    this.ilerlemeKaydet();
     this.ses("ses_kazandi", { volume: 0.9 });
     this.time.delayedCall(700, () => this.bitisEkrani(true));
   }
 
   bitisEkrani(kazandi) {
+    if (kazandi) {
+      // Bölüm bitti: sonraki bölüm (önce geçiş reklamı denenir) ya da kısa reklamla bu bölümün puanı 2 kat
+      const son = this.bolum + 1 >= BOLUMLER.length;
+      const kazanilan = this.skor - this.baslangicSkor;
+      const p = this.panelAc(metin("done"), this.skorMetni(), [
+        { key: "bar_yesil", yazi: son ? metin("harder") : metin("next"), tik: this.kilitli(async () => {
+          await Ads.bolumGecti();
+          this.sonrakiBolumeGec(this.skor);
+        }) },
+        ...(kazanilan > 0 ? [{ key: "bar_mor", yazi: metin("doubleAd"), tik: this.reklamla("odulluGecis", () => {
+          this.skor += kazanilan;
+          p.alt.setText(this.skorMetni());
+          this.skorYazi.setText(this.skorMetni());
+          p.butonlar[1].destroy(); // tek sefer
+        }) }] : [])
+      ]);
+      return;
+    }
+    // Canlar bitti: uzun reklamla tam canla devam, kısa reklamla 1 canla devam, bölümü atla ya da en baştan
+    const devam = (can) => () => { kayitYaz("dpd_can", can); this.bolumuYenidenBaslat(); };
+    this.panelAc(metin("over"), this.skorMetni(), [
+      { key: "bar_mor", yazi: metin("ad"), tik: this.reklamla("odullu", devam(CAN_MAX)) },
+      { key: "bar_mor", yazi: metin("shortAd"), tik: this.reklamla("odulluGecis", devam(1)) },
+      ...this.atlaButonu(CAN_MAX),
+      { key: "bar_yesil", yazi: metin("startOver"), tik: this.kilitli(async () => {
+        await Ads.olumOldu();
+        kayitYaz("dpd_can", CAN_MAX);
+        kayitYaz("dpd_bolum", 0);
+        this.scene.restart({ bolum: 0, skor: 0, tur: this.tur });
+      }) }
+    ]);
+  }
+
+  // Ortak sonuç paneli: başlık, alt yazı (skor/can) ve alt alta butonlar.
+  // Buton sayısı arttıkça butonlar küçülür ve sıklaşır, ekrana sığar.
+  panelAc(baslik, altYazi, butonlar) {
     const grup = this.add.container(0, 0).setDepth(50);
     grup.add(this.add.rectangle(W / 2, H / 2, W, H, 0x000000, 0.6).setInteractive());
     const panel = this.add.image(W / 2, 430, "panel");
     panel.setScale(640 / panel.width);
     grup.add(panel);
-    grup.add(this.add.text(W / 2, 370, kazandi ? metin("done") : metin("over"), { ...YAZI, fontSize: "64px" }).setOrigin(0.5));
-    grup.add(this.add.text(W / 2, 470, this.skorMetni(), { ...YAZI, fontSize: "48px", color: "#ffe066" }).setOrigin(0.5));
+    grup.add(sigdir(this.add.text(W / 2, 370, baslik, { ...YAZI, fontSize: "64px" }).setOrigin(0.5), 560));
+    const alt = this.add.text(W / 2, 470, altYazi, { ...YAZI, fontSize: "48px", color: "#ffe066" }).setOrigin(0.5);
+    this.panelHata = this.add.text(W / 2, 575, "", { ...YAZI, fontSize: "26px", color: "#ffd1d1", strokeThickness: 6 }).setOrigin(0.5);
+    grup.add([alt, this.panelHata]);
+    this.panelMesgul = false;
+    const n = butonlar.length;
+    const en = n >= 4 ? 360 : n === 3 ? 400 : 460;
+    const aralik = n >= 4 ? 135 : n === 3 ? 150 : 180;
+    const ilkY = n >= 3 ? 760 : 820;
+    const ciz = butonlar.map((b, i) => this.barButon(W / 2, ilkY + i * aralik, b.key, b.yazi, b.tik, 0, en));
+    grup.add(ciz);
+    return { grup, alt, butonlar: ciz };
+  }
 
-    let mesgul = false; // reklam beklenirken ikinci kez basılmasın
-    if (kazandi) {
-      const son = this.bolum + 1 >= BOLUMLER.length;
-      grup.add(this.barButon(W / 2, 820, "bar_yesil", son ? metin("harder") : metin("next"), async () => {
-        if (mesgul) return;
-        mesgul = true;
-        await Ads.bolumGecti(); // her 10 bölümde bir geçiş reklamı; reklam kapanınca devam
-        this.scene.restart({ bolum: son ? 0 : this.bolum + 1, skor: this.skor, tur: son ? this.tur + 1 : this.tur });
-      }));
-    } else {
-      // Canlar bitti: reklam izleyip kalınan bölümden tam canla devam et, ya da en baştan başla
-      const hata = this.add.text(W / 2, 910, "", { ...YAZI, fontSize: "26px", color: "#ffd1d1", strokeThickness: 6 }).setOrigin(0.5);
-      grup.add(hata);
-      grup.add(this.barButon(W / 2, 820, "bar_mor", metin("ad"), async () => {
-        if (mesgul) return;
-        mesgul = true;
-        const izlendi = await Ads.odulluIzle();
-        mesgul = false;
-        if (!izlendi) { hata.setText(metin("adFail")); return; } // reklam yok ya da yarıda kapatıldı: tekrar denenebilir
-        kayitYaz("dpd_can", CAN_MAX);
-        this.scene.restart({ bolum: this.bolum, skor: this.baslangicSkor, tur: this.tur });
-      }));
-      grup.add(this.barButon(W / 2, 1000, "bar_yesil", metin("startOver"), () => {
-        kayitYaz("dpd_can", CAN_MAX);
-        kayitYaz("dpd_bolum", 0);
-        this.scene.restart({ bolum: 0, skor: 0, tur: this.tur });
-      }));
-    }
+  // Butona üst üste basılmasın: iş bitene kadar paneldeki diğer butonlar da bekler
+  kilitli(is) {
+    return async () => {
+      if (this.panelMesgul) return;
+      this.panelMesgul = true;
+      await is();
+    };
+  }
+
+  // Ödüllü reklam butonu: reklam izlenip ödül kazanılırsa odul() çalışır, yoksa panelde hata yazar
+  reklamla(tur, odul) {
+    return async () => {
+      if (this.panelMesgul) return;
+      this.panelMesgul = true;
+      const izlendi = await Ads.odulluIzle(tur);
+      this.panelMesgul = false;
+      if (!izlendi) { this.panelHata.setText(metin("adFail")); return; }
+      this.panelHata.setText("");
+      odul();
+    };
   }
 
   // Uzun buton (yazı üstüne kodla eklenir)
-  barButon(x, y, key, yazi, tik, yaziKaydir = 0) {
+  barButon(x, y, key, yazi, tik, yaziKaydir = 0, en = 460) {
     const c = this.add.container(x, y);
     const arka = this.add.image(0, 0, key).setInteractive({ useHandCursor: true });
-    const olcek = 460 / arka.width;
+    const olcek = en / arka.width;
     arka.setScale(olcek);
-    const t = this.add.text(yaziKaydir, -4, yazi, { ...YAZI, fontSize: yazi.length > 16 ? "31px" : "42px", strokeThickness: 7 }).setOrigin(0.5);
+    const t = sigdir(this.add.text(yaziKaydir, -4 * en / 460, yazi, { ...YAZI, fontSize: (yazi.length > 16 ? 31 : 42) * en / 460 + "px", strokeThickness: 7 }).setOrigin(0.5), en * 0.8);
     arka.on("pointerdown", () => { c.setScale(0.94); });
     arka.on("pointerout", () => c.setScale(1));
     arka.on("pointerup", () => { c.setScale(1); tik(); });

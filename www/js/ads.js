@@ -1,7 +1,7 @@
 // Reklam katmanı. Web'de (GitHub Pages) hiçbir şey yapmaz, sadece telefondaki uygulamada çalışır.
-// Üç reklam türü var:
-//  - Ödüllü: canlar bitince "reklam izle, devam et" (odulluIzle)
-//  - Geçiş: her 10 bölüm geçişinde bir (bolumGecti)
+// Reklam türleri:
+//  - Ödüllü (uzun) ve ödüllü geçiş (kısa): oyuncu butona basıp kendisi izler (odulluIzle("odullu" | "odulluGecis"))
+//  - Geçiş: bölüm geçince ve her birkaç ölümde bir; iki tam ekran reklam arası en az gecisAralikSn (bolumGecti, olumOldu)
 //  - Açılış (app open): uygulama açılınca ve arka plandan dönünce (acilisGoster)
 // Banner YOK: oyunu reklamla boğmamak için kaldırıldı.
 //
@@ -18,6 +18,7 @@ window.Ads = (() => {
   const TEST = {
     gecis: "ca-app-pub-3940256099942544/1033173712",
     odullu: "ca-app-pub-3940256099942544/5224354917",
+    odulluGecis: "ca-app-pub-3940256099942544/5354046379",
     acilis: "ca-app-pub-3940256099942544/9257395921"
   };
   const id = (k) => (C.testModu ? TEST[k] : C[k]);
@@ -29,10 +30,15 @@ window.Ads = (() => {
   let sonReklam = 0;       // en son reklamın kapandığı an
   let sonAcilis = 0;       // en son açılış reklamının gösterildiği an
   let arkaPlandaydi = 0;   // uygulamanın arka plana gittiği an
-  const SAYAC = "dpd_gecis_say";
+  let olumSay = 0;         // son geçiş reklamından beri ölüm sayısı
 
-  const say = () => { try { return +localStorage.getItem(SAYAC) || 0; } catch (e) { return 0; } };
-  const sayYaz = (v) => { try { localStorage.setItem(SAYAC, v); } catch (e) {} };
+  // İki ödüllü reklam türü aynı akışla gösterilir; sadece eklenti metot/olay adları farklı.
+  const ODULLU = {
+    odullu: { hazirla: "prepareRewardVideoAd", goster: "showRewardVideoAd", odul: "onRewardedVideoAdReward",
+              bitis: ["onRewardedVideoAdDismissed", "onRewardedVideoAdFailedToShow"] },
+    odulluGecis: { hazirla: "prepareRewardInterstitialAd", goster: "showRewardInterstitialAd", odul: "onRewardedInterstitialAdReward",
+                   bitis: ["onRewardedInterstitialAdDismissed", "onRewardedInterstitialAdFailedToShow"] }
+  };
 
   // Eklenti olayına abone ol; hata olursa boş bir "kaldır" döner
   const dinle = async (ad, f) => {
@@ -94,13 +100,10 @@ window.Ads = (() => {
     mesgul = false; sonReklam = Date.now();
   }
 
-  // Bölüm geçilince çağır: her gecisSikligi bölümde bir geçiş reklamı gösterir.
-  // Reklam KAPANINCA döner; oyun o zamana kadar bekler. Reklam gösterilemezse (internet yok / yüklenmedi)
-  // sayaç sıfırlanmaz, bir sonraki bölümde tekrar denenir.
-  async function bolumGecti() {
-    const n = say() + 1;
-    sayYaz(n);
-    if (n < C.gecisSikligi || !hazir || mesgul) return;
+  // Geçiş reklamı: son tam ekran reklamdan beri gecisAralikSn geçtiyse gösterilir.
+  // Reklam KAPANINCA döner; oyun o zamana kadar bekler. Gösterildiyse true döner.
+  async function gecisGoster() {
+    if (!hazir || mesgul || Date.now() - sonReklam < C.gecisAralikSn * 1000) return false;
     mesgul = true;
     let gosterildi = false;
     try {
@@ -109,23 +112,36 @@ window.Ads = (() => {
       gosterildi = true;
       await kapandi.bitti;
     } catch (e) {}
-    mesgul = false; sonReklam = Date.now();
-    if (gosterildi) sayYaz(0);
+    mesgul = false;
+    if (gosterildi) sonReklam = Date.now();
     gecisHazirla(); // bir sonraki için yükle (başarısız olduysa tekrar dene)
+    return gosterildi;
   }
 
-  // Ödüllü reklam: sadece ödül kazanıldıysa true döner (reklam yarıda kapatılırsa false).
-  // Web'de test için direkt true döner.
-  async function odulluIzle() {
+  // Bölüm geçilince çağır
+  const bolumGecti = () => gecisGoster();
+
+  // Reis ölünce (bölüm yeniden başlamadan önce) çağır: her olumGecisSikligi ölümde bir geçiş reklamı dener.
+  // Süre aralığı yüzünden gösterilemezse sayaç kalır, bir sonraki ölümde tekrar denenir.
+  async function olumOldu() {
+    olumSay++;
+    if (olumSay < C.olumGecisSikligi) return;
+    if (await gecisGoster()) olumSay = 0;
+  }
+
+  // Ödüllü reklam (tur: "odullu" uzun, "odulluGecis" kısa). Sadece ödül kazanıldıysa true döner
+  // (reklam yarıda kapatılırsa ya da yüklenemezse false). Web'de test için direkt true döner.
+  async function odulluIzle(tur = "odullu") {
     if (!native) return true;
     if (!hazir || mesgul) return false;
+    const R = ODULLU[tur];
     mesgul = true;
     let odul = false;
-    const h = await dinle("onRewardedVideoAdReward", () => { odul = true; });
+    const h = await dinle(R.odul, () => { odul = true; });
     try {
-      const kapandi = await kapanmayiBekle(["onRewardedVideoAdDismissed", "onRewardedVideoAdFailedToShow"], 300000);
-      await AdMob.prepareRewardVideoAd(opts("odullu"));
-      AdMob.showRewardVideoAd().then((r) => { if (r) odul = true; }, () => {});
+      const kapandi = await kapanmayiBekle(R.bitis, 300000);
+      await AdMob[R.hazirla](opts(tur));
+      AdMob[R.goster]().then((r) => { if (r) odul = true; }, () => {});
       await kapandi.bitti;
     } catch (e) {}
     try { h.remove(); } catch (e) {}
@@ -133,5 +149,5 @@ window.Ads = (() => {
     return odul;
   }
 
-  return { baslat, bolumGecti, odulluIzle, native };
+  return { baslat, bolumGecti, olumOldu, odulluIzle, native };
 })();
